@@ -1,4 +1,4 @@
-import P5 from 'p5';
+import type P5 from 'p5';
 import { Elem } from "../../shared/elem";
 import { getAPI } from "./api";
 import { getTheme } from "./theme";
@@ -204,7 +204,17 @@ export async function initTreeCanvas(tree: Tree) {
   container = document.getElementById("element-info-tree") as HTMLCanvasElement;
   currentTree = tree;
 
-  if (window['p5']) {
+  if (!window['p5']) {
+    // p5 is only needed for the element tree view, so load it on demand.
+    await new Promise<void>((done) => {
+      const tag = document.createElement('script');
+      tag.src = '/p5.min.js';
+      tag.onload = () => done();
+      tag.onerror = () => done();
+      document.head.appendChild(tag);
+    });
+  }
+  if (window['p5'] && currentTree === tree) {
     p5 = new window['p5']((instance) => {
       p5 = instance
       p5.setup = setup;

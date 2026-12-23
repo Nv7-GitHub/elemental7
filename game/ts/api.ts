@@ -1,7 +1,4 @@
 import { Elemental4API } from "../../shared/api/elemental4";
-import { Elemental5API } from "../../shared/api/elemental5";
-import { NV7ElementalAPI } from "../../shared/api/nv7/nv7";
-import { Nv7SingleAPI } from "../../shared/api/nv7single/nv7single";
 import { ElementalBaseAPI, ElementalConfig, ElementalLoadingUi, ElementalSubAPIs, getSubAPI, SaveFileAPI, ServerSavefileEntry } from "../../shared/elem";
 import { delay, delayFrame, escapeHTML } from "../../shared/shared";
 import { SingleplayerAPI } from "./api-singleplayer";
@@ -12,10 +9,8 @@ import { InitElementNews } from "./element-game/recents";
 import { createLoadingUi } from "./loading";
 import { canCreateSaveFile, canDeleteSaveFile, canRenameSaveFile, getActiveSaveFile, getAPISaveFile, getAPISaveFiles, getOwnedElements, getServer, installServer, processBaseUrl, setActiveSaveFile } from "./savefile";
 import { endStatistics, startStatistics } from "./statistics";
-import { RebornElementalAPI } from "../../shared/api/reborn";
 import { allBuiltInServers, setActiveServer } from "./server-manager";
-import { LedomElementalAPI } from "../../shared/api/ledom";
-import { resolve } from "url";
+import { resolve } from "../../shared/url-resolve";
 import { InternalNullAPI, IsNullAPI } from "../../shared/api/internal/internal-null";
 import { InternalStressTestAPI } from "../../shared/api/internal/internal-stress-test";
 import { DebugAllColorsAPI } from "../../shared/api/internal/internal-all-colors";
@@ -23,27 +18,29 @@ import { BlankExampleAPI } from "../../shared/api/blank";
 import { disposeServerConfigGui, reRenderServerConfigGui } from "./settings-server-config";
 import { ChunkedStore } from "../../shared/store-chunk";
 import { startRandomSuggestions } from "./element-game/randomSuggestions";
-import { Nv7AnarchyAPI } from "../../shared/api/nv7anarchy/nv7anarchy";
 
 // @ts-ignore
 class IHateTypescript extends ElementalBaseAPI {
   baseUrl = '';
 }
 
-const apiTypeMap: Record<string, typeof IHateTypescript> = {
-  'internal:null': InternalNullAPI,
-  'internal:blank': BlankExampleAPI,
-  'internal:all-colors': DebugAllColorsAPI,
-  'internal:stress-test': InternalStressTestAPI,
-  'internal:singleplayer': SingleplayerAPI,
-  'reborn': RebornElementalAPI,
-  'elemental4': Elemental4API,
-  'elemental5': Elemental5API,
-  'e4': LedomElementalAPI,
-  'le4': LedomElementalAPI,
-  'nv7': NV7ElementalAPI,
-  'nv7single': Nv7SingleAPI,
-  'nv7anarchy': Nv7AnarchyAPI,
+type ApiClass = typeof IHateTypescript;
+// The default adapters are bundled; legacy/third-party protocol adapters are split into
+// separate chunks and only downloaded when you connect to a server that needs them.
+const apiTypeMap: Record<string, () => Promise<ApiClass>> = {
+  'internal:null': async () => InternalNullAPI as any,
+  'internal:blank': async () => BlankExampleAPI as any,
+  'internal:all-colors': async () => DebugAllColorsAPI as any,
+  'internal:stress-test': async () => InternalStressTestAPI as any,
+  'internal:singleplayer': async () => SingleplayerAPI as any,
+  'elemental4': async () => Elemental4API as any,
+  'elemental5': () => import(/* webpackChunkName: "api-elemental5" */ "../../shared/api/elemental5").then(m => m.Elemental5API as any),
+  'reborn': () => import(/* webpackChunkName: "api-reborn" */ "../../shared/api/reborn").then(m => m.RebornElementalAPI as any),
+  'e4': () => import(/* webpackChunkName: "api-ledom" */ "../../shared/api/ledom").then(m => m.LedomElementalAPI as any),
+  'le4': () => import(/* webpackChunkName: "api-ledom" */ "../../shared/api/ledom").then(m => m.LedomElementalAPI as any),
+  'nv7': () => import(/* webpackChunkName: "api-nv7" */ "../../shared/api/nv7/nv7").then(m => m.NV7ElementalAPI as any),
+  'nv7single': () => import(/* webpackChunkName: "api-nv7single" */ "../../shared/api/nv7single/nv7single").then(m => m.Nv7SingleAPI as any),
+  'nv7anarchy': () => import(/* webpackChunkName: "api-nv7anarchy" */ "../../shared/api/nv7anarchy/nv7anarchy").then(m => m.Nv7AnarchyAPI as any),
 };
 
 let currentAPI: ElementalBaseAPI;
@@ -130,7 +127,11 @@ export async function connectApi(baseUrl: string, config: ElementalConfig, ui?: 
     }
     installServer(baseUrl, json);
 
-    const API = apiTypeMap[json.type];
+    if (!apiTypeMap[json.type]) {
+      throw new Error(`Unsupported server type "${json.type}".`);
+    }
+    ui.status('Loading Server Adapter');
+    const API = await apiTypeMap[json.type]();
     
     currentSaveFileAPI = await getAPISaveFile(baseUrl);
 

@@ -1,49 +1,35 @@
-import fs from 'fs-extra';
-import { Database, RunResult } from 'sqlite3';
-import { elementNameToStorageID, randomString } from "../shared/shared";
-import { DynamicColor, ElementEntry, Entry, EntryNoNumber } from '../shared/elemental4-types';
-import sha256 from 'sha256';
-import { v4 as uuid } from 'uuid';
-import { lookupIpCheck } from './ip-duplication';
-import { SimpleEmitter } from '@reverse/emitter';
-import { getCurrentTime, logCombo, logElement } from './data-logging';
-import { createJoinedQueue } from '../shared/async-queue-exec';
-import { debounce } from '@reverse/debounce';
-import { DAILY_RESET } from './constants';
-const ONE_DAY = 24*60*60*1000;
+// Game data storage on Postgres.
+//
+// All writes go through `serialize()`, so one server process owns its database. Run one
+// process per DB_NAME (you can run as many servers as you like on the same Postgres).
+import { randomUUID, randomBytes, createHash } from 'crypto';
+import { EventEmitter } from 'events';
+import { PoolClient } from 'pg';
+import { pool, query, queryOne, tx } from './db';
+import { DEFAULT_DESCRIPTION, DEFAULT_ICON, DEFAULT_MODE, DEFAULT_NAME, ServerMode } from './config';
+import { DynamicColor, Entry, EntryNoNumber } from '../shared/elemental4-types';
+import { elementNameToStorageID } from '../shared/shared';
+import * as log from './log';
 
-let currentDay: string;
-let elementCount: number;
-let entryCount: number;
-let allElementIds: Map<string, string>;
-let db: Database;
-let nameLastModified: number;
-let todayEntries: Entry[] = [];
-let dbId: string = '';
+export const events = new EventEmitter();
+events.setMaxListeners(0);
 
-export const newEntryEmitter = new SimpleEmitter();
+export interface ServerSettings {
+  name: string;
+  description: string;
+  icon: string;
+  mode: ServerMode;
+  /** When true, no new suggestions or votes are accepted. */
+  locked: boolean;
+  /** Changes whenever the entry log is rewritten; clients then re-download everything. */
+  dbId: string;
+}
 
-export interface StorageElementRequest {
-  text: string;
+export interface DbVariant {
   color: DynamicColor;
-  creator1: string;
-  creator2: string;
-  creator1p: string;
-  creator2p: string;
-  createdOn: number;
-}
-export interface DbSuggestion {
-  finished: false;
-  recipe: string;
-  votes: string[];
-  ips: string[];
-  results: DbSuggestionEntry[]
-  created: number;
-  lastVote: number;
-}
-export interface DbFinishedSuggestion {
-  finished: true;
-  result: string;
+  score: number;
+  text: string;
+  creator: string;
 }
 export interface DbSuggestionEntry {
   name: string;
@@ -55,420 +41,419 @@ export interface DbSuggestionEntry {
   downvoteUsers: string[];
   lastDownvote: number;
 }
-export interface DbVariant {
-  color: DynamicColor;
-  score: number;
-  text: string;
-  creator: string;
+export interface DbSuggestion {
+  finished: false;
+  recipe: string;
+  votes: string[];
+  ips: string[];
+  results: DbSuggestionEntry[];
+  created: number;
+  lastVote: number;
+}
+export interface DbFinishedSuggestion {
+  finished: true;
+  result: string;
 }
 
-function dbRun(sql: string, params?: any) {
-  return new Promise<RunResult>((res, rej) => {
-    db.run(...[sql, params, function(err) {
-      res(this);
-      rej(err)
-    }].filter(Boolean) as [string, any]);
-  });
+let settings: ServerSettings;
+let entryCount = 0;
+let elementCount = 0;
+
+// ---------------------------------------------------------------------------------------
+// Write serialization
+
+let chain: Promise<unknown> = Promise.resolve();
+/** Runs fn after every previously queued write has finished (errors do not jam the queue). */
+export function serialize<T>(fn: () => Promise<T>): Promise<T> {
+  const run = chain.then(fn, fn);
+  chain = run.catch(() => {});
+  return run;
 }
-function dbGet(sql: string, params?: any) {
-  return new Promise<any>((res, rej) => {
-    db.get(...[sql, params, function(err, row) {
-      res(row);
-      rej(err)
-    }].filter(Boolean) as [string, any]);
-  });
+
+export function sha256(x: string) {
+  return createHash('sha256').update(x).digest('hex');
 }
-function dbAll(sql: string, params?: any) {
-  return new Promise<any>((res, rej) => {
-    db.all(...[sql, params, function(err, row) {
-      res(row);
-      rej(err)
-    }].filter(Boolean) as [string, any]);
-  });
+export function randomId(length = 32) {
+  const chars = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const bytes = randomBytes(length);
+  let out = '';
+  for (let i = 0; i < length; i++) out += chars[bytes[i] % chars.length];
+  return out;
 }
+
+// ---------------------------------------------------------------------------------------
+// Startup
 
 export async function storageLoad() {
-  await fs.ensureDir('data');
-  await fs.ensureDir('data/db');
+  const rows = await query<{ key: string; value: any }>('SELECT key, value FROM settings');
+  const stored = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  settings = {
+    name: stored.name ?? DEFAULT_NAME,
+    description: stored.description ?? DEFAULT_DESCRIPTION,
+    icon: stored.icon ?? DEFAULT_ICON,
+    mode: stored.mode ?? DEFAULT_MODE,
+    locked: stored.locked ?? false,
+    dbId: stored.dbId ?? randomUUID(),
+  };
+  for (const [k, v] of Object.entries(settings)) {
+    if (!(k in stored)) await saveSetting(k as keyof ServerSettings, v);
+  }
 
-  db = await new Promise((res, rej) => {
-    const d = new Database('data/sqlite.db')
-    d.on('open', () => res(d));
-    d.on('error', (e) => rej(e));
-  });
+  entryCount = (await queryOne<{ n: number }>('SELECT COALESCE(MAX(entry), 0)::int AS n FROM entries'))!.n;
+  elementCount = (await queryOne<{ n: number }>('SELECT COALESCE(MAX(id), 0)::int AS n FROM elements'))!.n;
 
-  if (await fs.pathExists('data/meta.json')) {
-    const {
-      elementCount: elementCountValue,
-      entryCount: entryCountValue,
-      allElementIds: allElementIdsValue,
-      currentDay: currentDayValue,
-      nameLastModified: nameLastModifiedValue,
-      dbId: dbIdValue
-    } = await fs.readJSON('data/meta.json');
+  if (elementCount === 0) {
+    log.info('Empty database: adding the four starting elements');
+    await seedStartingElements();
+  }
+  log.info(`Loaded ${elementCount} elements, ${entryCount} log entries. Mode: ${settings.mode}.`);
+}
 
-    elementCount = elementCountValue;
-    entryCount = entryCountValue;
-    allElementIds = new Map(Object.entries(allElementIdsValue));
-    currentDay = currentDayValue;
-    nameLastModified = nameLastModifiedValue;
-    dbId = dbIdValue;
-
-    await processDayPassing();
-
-    todayEntries = fs.readFileSync('data/db/today.e4db').toString().split('\n').slice(0,-1).map(x => JSON.parse(x));
-
-    return false;
-  } else {
-    await fs.writeFile('data/db/all.e4db', "");
-
-    elementCount = 0;
-    entryCount = 0;
-    allElementIds = new Map();
-    currentDay = getToday();
-    todayEntries = [];
-    nameLastModified = Date.now();
-    dbId = 'initial';
-
-    await dbRun(`CREATE TABLE ip_trust (ip_hash text PRIMARY KEY, trust integer, expire integer) WITHOUT ROWID;`)
-    await dbRun(`CREATE TABLE users (private_id text PRIMARY KEY, public_id text, display text, elementCount integer, suggestCount integer) WITHOUT ROWID;`)
-    await dbRun(`CREATE TABLE element_comments (id text PRIMARY KEY, user1 text, comment1 integer, user2 text, comment2 integer) WITHOUT ROWID;`)
-    await dbRun(`CREATE TABLE suggestions (recipe text PRIMARY KEY, data text) WITHOUT ROWID;`)
-
-    await initialDatabase();
-
-    return true;
+async function seedStartingElements() {
+  const start: [string, DynamicColor][] = [
+    ['Air', { base: 'blue', saturation: 0.5, lightness: 0.5 }],
+    ['Earth', { base: 'brown', saturation: -0.1, lightness: -0.5 }],
+    ['Fire', { base: 'orange', saturation: 0, lightness: 0 }],
+    ['Water', { base: 'dark-blue', saturation: 0, lightness: 0 }],
+  ];
+  for (const [text, color] of start) {
+    await addElement({ text, color, creators: [] });
   }
 }
 
-export function getDbId() {
-  return dbId;
+// ---------------------------------------------------------------------------------------
+// Settings
+
+export function getSettings(): ServerSettings {
+  return settings;
 }
-
-const queue = createJoinedQueue();
-
-setInterval(() => {
-  queue(processDayPassing)();
-}, 12 * 60 * 60 * 1000);
-
-export async function storageSave() {
-  await fs.writeJSON('data/meta.json', {
-    elementCount,
-    entryCount,
-    allElementIds: Object.fromEntries(allElementIds),
-    currentDay,
-    nameLastModified,
-    dbId,
-  });
+async function saveSetting(key: keyof ServerSettings, value: any) {
+  await query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value',
+    [key, JSON.stringify(value)]);
 }
-export async function storageClose() {
-  await new Promise((res, rej) => db.close((err) => err ? rej(err) : res()));
-}
-
-function get32DaysAgo() {
-  const x = new Date(new Date().getTime() - (32 * 24 * 60 * 60 * 1000))
-  return `${x.getUTCFullYear()}-${(x.getUTCMonth()+1).toString().padStart(2,'0')}-${x.getUTCDate().toString().padStart(2, '0')}`;
-}
-
-function getToday() {
-  const x = new Date();
-  return `${x.getUTCFullYear()}-${(x.getUTCMonth()+1).toString().padStart(2,'0')}-${x.getUTCDate().toString().padStart(2, '0')}`;
-}
-
-const debouncedStorageSave = debounce(storageSave, 1000);
-
-export async function processDayPassing() {
-  const today = getToday();
-  if (currentDay !== today) {
-    if(DAILY_RESET) {
-      await fs.writeFile('data/db/today.e4db', '');
-      await fs.writeFile('data/db/all.e4db', '');
-      dbId = uuid();
-      await storageSave();
-      return true;
-    } else {
-      if(await fs.pathExists(`data/db/${get32DaysAgo()}.e4db`)) {
-        await fs.remove(`data/db/${get32DaysAgo()}.e4db`);
-      }
-      await fs.move('data/db/today.e4db', `data/db/${currentDay}.e4db`);
-      await fs.writeFile('data/db/today.e4db', '');
-      currentDay = today;
-      await storageSave();
+export async function updateSettings(patch: Partial<ServerSettings>) {
+  const allowed: (keyof ServerSettings)[] = ['name', 'description', 'icon', 'mode', 'locked'];
+  for (const key of allowed) {
+    if (patch[key] !== undefined) {
+      (settings as any)[key] = patch[key];
+      await saveSetting(key, patch[key]);
     }
   }
-  return false;
+  events.emit('settings', settings);
+  return settings;
 }
 
-export const storageAddEntry = queue(async function storageAddEntry(obj: EntryNoNumber) {
-  if(await processDayPassing()) return;
-  
-  entryCount++;
-  const entry = entryCount;
+// ---------------------------------------------------------------------------------------
+// Entry log
 
-  const entryText = JSON.stringify({
-    entry,
-    ...obj,
-  }) + '\n';
+async function addEntry(c: PoolClient, data: EntryNoNumber): Promise<Entry> {
+  const entry = entryCount + 1;
+  await c.query('INSERT INTO entries (entry, type, data) VALUES ($1, $2, $3)', [entry, data.type, JSON.stringify(data)]);
+  entryCount = entry;
+  return { entry, ...data } as Entry;
+}
 
-  await fs.appendFile('data/db/all.e4db', entryText);
-  await fs.appendFile('data/db/today.e4db', entryText);
-  todayEntries.push({ entry, ...obj });
+function rowToEntry(r: { entry: number; data: any }): Entry {
+  return { entry: r.entry, ...r.data };
+}
 
-  newEntryEmitter.emit({
-    entry,
-    ...obj
+export function getEntryCount() {
+  return entryCount;
+}
+export function getElementCount() {
+  return elementCount;
+}
+
+export async function getEntriesAfter(lastEntry: number, limit = 1_000_000): Promise<Entry[]> {
+  const rows = await query('SELECT entry, data FROM entries WHERE entry > $1 ORDER BY entry LIMIT $2', [lastEntry, limit]);
+  return rows.map(rowToEntry);
+}
+export async function getEntriesFromDate(date: Date): Promise<Entry[]> {
+  const rows = await query('SELECT entry, data FROM entries WHERE created_at >= $1 ORDER BY entry', [date]);
+  return rows.map(rowToEntry);
+}
+/** Streams the whole log as newline-delimited JSON, in batches, without loading it all in memory. */
+export async function* streamAllEntries(batch = 5000): AsyncGenerator<string> {
+  let after = 0;
+  while (true) {
+    const rows = await query('SELECT entry, data FROM entries WHERE entry > $1 ORDER BY entry LIMIT $2', [after, batch]);
+    if (rows.length === 0) return;
+    yield rows.map((r) => JSON.stringify(rowToEntry(r))).join('\n') + '\n';
+    after = rows[rows.length - 1].entry;
+  }
+}
+
+// ---------------------------------------------------------------------------------------
+// Elements and combinations (call these from inside serialize())
+
+export async function getElementIdByName(name: string): Promise<string | null> {
+  const r = await queryOne<{ id: number }>('SELECT id FROM elements WHERE storage_id = $1', [elementNameToStorageID(name)]);
+  return r ? r.id.toString() : null;
+}
+
+interface NewElement {
+  text: string;
+  color: DynamicColor;
+  /** Private ids of the creators (max 2). */
+  creators: string[];
+}
+export async function addElement(elem: NewElement): Promise<string> {
+  const creatorsPrivate = elem.creators.filter(Boolean).slice(0, 2);
+  const creatorsPublic: string[] = [];
+  for (const p of creatorsPrivate) creatorsPublic.push(await getPublicId(p));
+
+  const id = elementCount + 1;
+  const entry = await tx(async (c) => {
+    await c.query(
+      'INSERT INTO elements (id, name, storage_id, color, creators, creators_private) VALUES ($1, $2, $3, $4, $5, $6)',
+      [id, elem.text, elementNameToStorageID(elem.text), JSON.stringify(elem.color), creatorsPublic, creatorsPrivate]);
+    await c.query('INSERT INTO element_comments (id, user1, user2) VALUES ($1, $2, $3)',
+      [id.toString(), creatorsPrivate[0] || null, creatorsPrivate[1] || null]);
+    for (const p of new Set(creatorsPrivate)) {
+      await c.query('UPDATE users SET element_count = element_count + 1 WHERE private_id = $1', [p]);
+    }
+    return addEntry(c, {
+      type: 'element',
+      id: id.toString(),
+      createdOn: Date.now(),
+      color: elem.color,
+      text: elem.text,
+      creators: creatorsPublic,
+    });
   });
-
-  debouncedStorageSave();
-});
-
-export async function storageAddElement(elem: StorageElementRequest) {
-  elementCount++;
-  const id = elementCount;
-
-  await storageAddEntry({
-    type: 'element',
-    id: id.toString(),
-    createdOn: Date.now(),
-    color: elem.color,
-    text: elem.text,
-    creators: await Promise.all([elem.creator1, elem.creator2].filter(Boolean)),
-  } as ElementEntry);
-
-  await dbRun(`INSERT INTO element_comments (id, user1, comment1, user2, comment2) VALUES ($id, $user1, 0, $user2, 0)`, {
-    $id: id.toString(),
-    $user1: elem.creator1p,
-    $user2: elem.creator2p,
-  });
-
-  await logElement(
-    getCurrentTime(),
-    id,
-    elem.text.replace(/\s+/g, ' '),
-    elementNameToStorageID(elem.text),
-    elem.color.base,
-    elem.color.saturation,
-    elem.color.lightness,
-    elem.creator1,
-    elem.creator2
-  );
-
-  allElementIds.set(elementNameToStorageID(elem.text), id.toString());
-
+  elementCount = id;
+  events.emit('entry', entry);
   return id.toString();
 }
 
-export async function storageAddCombo(a: string, b: string, result: string) {
-  await storageAddEntry({
-    type: 'combo',
-    recipe: a + '+' + b,
-    result: result
+export async function getCombo(recipe: string): Promise<string | null> {
+  const r = await queryOne<{ result: number }>('SELECT result FROM combos WHERE recipe = $1', [recipe]);
+  return r ? r.result.toString() : null;
+}
+
+export async function addCombo(a: string, b: string, result: string) {
+  [a, b] = [a, b].sort();
+  const recipe = a + '+' + b;
+  const entry = await tx(async (c) => {
+    await c.query('INSERT INTO combos (recipe, a, b, result) VALUES ($1, $2, $3, $4) ON CONFLICT (recipe) DO NOTHING',
+      [recipe, parseInt(a), parseInt(b), parseInt(result)]);
+    await c.query('INSERT INTO suggestions (recipe, data, updated_at) VALUES ($1, $2, now()) ON CONFLICT (recipe) DO UPDATE SET data = EXCLUDED.data, updated_at = now()',
+      [recipe, JSON.stringify({ finished: true, result } as DbFinishedSuggestion)]);
+    return addEntry(c, { type: 'combo', recipe, result });
   });
+  events.emit('entry', entry);
 }
 
-export async function storageGetSuggestion(recipe: string): Promise<DbSuggestion | DbFinishedSuggestion> {
-  return JSON.parse((await dbGet("SELECT * FROM suggestions WHERE recipe=$recipe", { $recipe: recipe }))?.data || 'null');
+export async function getSuggestion(recipe: string): Promise<DbSuggestion | DbFinishedSuggestion | null> {
+  const r = await queryOne<{ data: any }>('SELECT data FROM suggestions WHERE recipe = $1', [recipe]);
+  return r ? r.data : null;
+}
+export async function setSuggestion(recipe: string, data: DbSuggestion | DbFinishedSuggestion) {
+  await query('INSERT INTO suggestions (recipe, data, updated_at) VALUES ($1, $2, now()) ON CONFLICT (recipe) DO UPDATE SET data = EXCLUDED.data, updated_at = now()',
+    [recipe, JSON.stringify(data)]);
 }
 
-export async function storageSetSuggestion(recipe: string, suggestion: DbSuggestion | DbFinishedSuggestion) {
-  return await dbRun("INSERT OR REPLACE INTO suggestions(recipe, data) VALUES($recipe, $text)", { $recipe: recipe, $text: JSON.stringify(suggestion) });
+// ---------------------------------------------------------------------------------------
+// Users
+
+export interface UserRow {
+  private_id: string;
+  public_id: string;
+  display: string;
+  element_count: number;
+  suggest_count: number;
+  vote_count: number;
+  banned: boolean;
 }
 
-export async function storageCheckIP(ip: string): Promise<boolean> {
-  const hash = sha256(ip);
-  const entry = (await dbGet("SELECT * FROM ip_trust WHERE ip_hash=$ip", { $ip: hash }));
-
-  if(entry) {
-    if (Date.now() < entry.expire) {
-      return entry.trust;
-    }
-  } 
-  const ipLookup = await lookupIpCheck(ip)
-  await dbRun("INSERT OR REPLACE INTO ip_trust(ip_hash, trust, expire) VALUES($hash, $trust, $expire)", {
-    $hash: hash,
-    $trust: ipLookup ? 1 : 0,
-    $expire: Date.now() + ONE_DAY * 5
-  });
-  return ipLookup;
+export async function getUser(privateId: string): Promise<UserRow | null> {
+  return queryOne<UserRow>('SELECT * FROM users WHERE private_id = $1', [privateId]);
 }
-
-export function storageElementNameExists(nameOrId: string) {
-  return allElementIds.has(elementNameToStorageID(nameOrId));
-}
-export function storageGetElementNumberFromName(nameOrId: string) {
-  return allElementIds.get(elementNameToStorageID(nameOrId));
-}
-
-export function storageGetEntriesAfter(lastEntry: number) {
-  return todayEntries.filter(x => x.entry > lastEntry);
-}
-
-export async function getPublicId(privateId: string) {
-  try {
-    return (await dbGet("SELECT public_id FROM users WHERE private_id=$id", { $id: privateId })).public_id;
-  } catch (error) {
-    return 'null-user'
-  }
-}
-export async function storageVerifyProfile(privateId: string) {
-  try {
-    return {
-      exists: true,
-      ...(await dbGet("SELECT public_id,display FROM users WHERE private_id=$id", { $id: privateId }))
-    }
-  } catch (error) {
-    return { exists: false }
-  }
-}
-export async function getPrivateId(publicId: string) {
-  try {
-    return (await dbGet("SELECT private_id FROM users WHERE public_id=$id", { $id: publicId })).private_id;
-  } catch (error) {
-    return 'null-user'
-  }
-}
-
-export async function storageSetUserName(privateId: string, name: string) {
-  const x = await dbRun("UPDATE users SET display = $text WHERE private_id = $id", { $id: privateId, $text: name });
-  if(x.changes > 0) {
-    nameLastModified = Date.now();
-    return await getPublicId(privateId);
-  }
-}
-export async function storageAddElementComment(elementId: string, privateId: string, comment: string) {
-  const row = await dbGet("SELECT * FROM element_comments WHERE id=$elementId", { $elementId: elementId });
-  if(row) {
-    if (row.user1 === privateId) {
-      if(row.comment1 === 1) return
-      await dbRun("UPDATE element_comments SET comment1 = 1 WHERE id = $id", { $id: elementId });
-      await storageAddEntry({
-        type: 'comment',
-        comment,
-        id: elementId,
-        user: await getPublicId(privateId)
-      })
-    } else if (row.user2 === privateId) {
-      if(row.comment2 === 1) return
-      await dbRun("UPDATE element_comments SET comment2 = 1 WHERE id = $id", { $id: elementId });
-      await storageAddEntry({
-        type: 'comment',
-        comment,
-        id: elementId,
-        user: await getPublicId(privateId)
-      });
-    }
-  } else {
-    return false;
-  }
-}
-export async function storageIncSuggestCount(privateId: string, name: string) {
-  const entry = (await dbGet("SELECT * FROM users WHERE private_id=$id", { $id: privateId }));
-  if (entry) {
-    if(entry.elementCount > 0) return;
-    await dbRun("UPDATE users SET suggestCount = $new WHERE private_id = $id", { $id: privateId, $new: entry.suggestCount + 1 });
-  } else {
-    const id = randomString(32);
-    await dbRun("INSERT OR REPLACE INTO users(private_id, public_id, display, elementCount, suggestCount) VALUES($private_id, $public_id, $display, $elementCount, $suggestCount)", {
-      $private_id: privateId,
-      $public_id: id,
-      $display: name,
-      $elementCount: 0,
-      $suggestCount: 1,
-    });
-  }
-}
-export async function storageDecSuggestCount(privateId: string) {
-  const entry = (await dbGet("SELECT * FROM users WHERE private_id=$id", { $id: privateId }));
-  if (entry) {
-    if(entry.elementCount > 0) return;
-    if(entry.suggestCount > 1) {
-      await dbRun("UPDATE users SET suggestCount = $new WHERE private_id = $id", { $id: privateId, $new: entry.suggestCount - 1 });
+/** Returns the user, creating it if needed, and refreshes its display name. */
+export async function touchUser(privateId: string, display?: string): Promise<UserRow> {
+  const name = (display ?? '').slice(0, 32);
+  const existing = await getUser(privateId);
+  if (existing) {
+    if (display !== undefined && display !== existing.display) {
+      await query('UPDATE users SET display = $2, last_seen = now() WHERE private_id = $1', [privateId, name]);
+      existing.display = name;
     } else {
-      await dbRun("DELETE FROM users WHERE private_id = $id", { $id: privateId });
+      await query('UPDATE users SET last_seen = now() WHERE private_id = $1', [privateId]);
     }
+    return existing;
+  }
+  const publicId = randomId(32);
+  await query('INSERT INTO users (private_id, public_id, display) VALUES ($1, $2, $3) ON CONFLICT (private_id) DO NOTHING',
+    [privateId, publicId, name]);
+  return (await getUser(privateId))!;
+}
+export async function getPublicId(privateId: string): Promise<string> {
+  const r = await queryOne<{ public_id: string }>('SELECT public_id FROM users WHERE private_id = $1', [privateId]);
+  return r?.public_id ?? 'null-user';
+}
+export async function bumpUserCounter(privateId: string, column: 'suggest_count' | 'vote_count') {
+  await query(`UPDATE users SET ${column} = ${column} + 1 WHERE private_id = $1`, [privateId]);
+}
+/** public id -> display name, for everyone who has created an element (Elemental 4 /profiles). */
+export async function dumpProfiles(): Promise<Record<string, string>> {
+  const rows = await query<{ public_id: string; display: string }>('SELECT public_id, display FROM users WHERE element_count > 0');
+  return Object.fromEntries(rows.map((r) => [r.public_id, r.display]));
+}
+
+export async function addElementComment(elementId: string, privateId: string, comment: string) {
+  const row = await queryOne('SELECT * FROM element_comments WHERE id = $1', [elementId]);
+  if (!row) return false;
+  let column: 'comment1' | 'comment2';
+  if (row.user1 === privateId && !row.comment1) column = 'comment1';
+  else if (row.user2 === privateId && !row.comment2) column = 'comment2';
+  else return false;
+  const user = await getPublicId(privateId);
+  const entry = await tx(async (c) => {
+    await c.query(`UPDATE element_comments SET ${column} = true WHERE id = $1`, [elementId]);
+    return addEntry(c, { type: 'comment', id: elementId, user, comment });
+  });
+  events.emit('entry', entry);
+  return true;
+}
+
+// ---------------------------------------------------------------------------------------
+// IP trust cache (VPN detection)
+
+export async function getIpTrust(ipHash: string): Promise<boolean | null> {
+  const r = await queryOne<{ trust: boolean; expire: string }>('SELECT trust, expire FROM ip_trust WHERE ip_hash = $1', [ipHash]);
+  if (r && Date.now() < Number(r.expire)) return r.trust;
+  return null;
+}
+export async function setIpTrust(ipHash: string, trust: boolean, ttlMs: number) {
+  await query('INSERT INTO ip_trust (ip_hash, trust, expire) VALUES ($1, $2, $3) ON CONFLICT (ip_hash) DO UPDATE SET trust = EXCLUDED.trust, expire = EXCLUDED.expire',
+    [ipHash, trust, Date.now() + ttlMs]);
+}
+
+// ---------------------------------------------------------------------------------------
+// Scoreboard and stats (public, read-only)
+
+export async function getScoreboard(limit: number) {
+  const players = await query(
+    `SELECT public_id, display, element_count, suggest_count, vote_count
+       FROM users
+      WHERE banned = false AND (element_count > 0 OR suggest_count > 0)
+      ORDER BY element_count DESC, suggest_count DESC, created_at ASC
+      LIMIT $1`, [limit]);
+  return players.map((p, i) => ({
+    rank: i + 1,
+    publicId: p.public_id,
+    name: p.display && p.display !== '[Ask on Element Suggestion]' ? p.display : 'Anonymous',
+    elements: p.element_count,
+    suggestions: p.suggest_count,
+    votes: p.vote_count,
+  }));
+}
+
+export async function getStats() {
+  const r = await queryOne(
+    `SELECT (SELECT COUNT(*) FROM elements)::int AS elements,
+            (SELECT COUNT(*) FROM combos)::int AS combos,
+            (SELECT COUNT(*) FROM users WHERE element_count > 0 OR suggest_count > 0)::int AS players,
+            (SELECT COUNT(*) FROM suggestions WHERE (data->>'finished')::boolean = false)::int AS pending`);
+  return r;
+}
+
+export async function getRecentElements(limit: number) {
+  const rows = await query(
+    `SELECT e.id, e.name, e.color, e.created_at,
+            COALESCE((SELECT array_agg(COALESCE(NULLIF(u.display, ''), 'Anonymous'))
+                        FROM users u WHERE u.public_id = ANY(e.creators)), '{}') AS creators
+       FROM elements e ORDER BY e.id DESC LIMIT $1`, [limit]);
+  return rows.map((r) => ({ id: String(r.id), name: r.name, color: r.color, createdAt: r.created_at, creators: r.creators }));
+}
+
+// ---------------------------------------------------------------------------------------
+// Audit log
+
+export async function audit(actor: string, action: string, details: object = {}) {
+  try {
+    await query('INSERT INTO audit_log (actor, action, details) VALUES ($1, $2, $3)', [actor, action, JSON.stringify(details)]);
+  } catch (e) {
+    log.warn('audit log failed', (e as Error).message);
   }
 }
-export async function storageIncElementCount(privateId: string) {
-  const entry = (await dbGet("SELECT * FROM users WHERE private_id=$id", { $id: privateId }));
-  if (entry) {
-    if(entry.elementCount > 0) return;
-    await dbRun("UPDATE users SET elementCount = 1 WHERE private_id = $id", { $id: privateId });
-  } else {
-    const id = randomString(32);
-    await dbRun("INSERT OR REPLACE INTO users(private_id, public_id, display, elementCount, suggestCount) VALUES($private_id, $public_id, $display, $elementCount, $suggestCount)", {
-      $private_id: privateId,
-      $public_id: id,
-      $display: "",
-      $elementCount: 1,
-      $suggestCount: 0,
+
+// ---------------------------------------------------------------------------------------
+// Admin operations. Anything that changes past log entries renumbers the log and issues a
+// new dbId so every client re-downloads a consistent copy.
+
+async function renumberAndRotate(c: PoolClient) {
+  await c.query('UPDATE entries SET entry = -entry');
+  await c.query(`UPDATE entries SET entry = sub.rn
+                   FROM (SELECT entry, row_number() OVER (ORDER BY entry DESC) AS rn FROM entries) sub
+                  WHERE entries.entry = sub.entry`);
+  const r = await c.query('SELECT COALESCE(MAX(entry), 0)::int AS n FROM entries');
+  entryCount = r.rows[0].n;
+  settings.dbId = randomUUID();
+  await c.query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value',
+    ['dbId', JSON.stringify(settings.dbId)]);
+}
+
+export async function adminUpdateElement(id: string, patch: { text?: string; color?: DynamicColor }) {
+  return serialize(async () => {
+    const el = await queryOne('SELECT * FROM elements WHERE id = $1', [parseInt(id)]);
+    if (!el) throw new Error('Element not found');
+    const text = patch.text ?? el.name;
+    const color = patch.color ?? el.color;
+    if (patch.text) {
+      const clash = await queryOne('SELECT id FROM elements WHERE storage_id = $1 AND id <> $2', [elementNameToStorageID(text), el.id]);
+      if (clash) throw new Error(`Another element (#${clash.id}) already has that name`);
+    }
+    await tx(async (c) => {
+      await c.query('UPDATE elements SET name = $2, storage_id = $3, color = $4 WHERE id = $1',
+        [el.id, text, elementNameToStorageID(text), JSON.stringify(color)]);
+      await c.query(`UPDATE entries SET data = data || $2::jsonb WHERE type = 'element' AND data->>'id' = $1`,
+        [id, JSON.stringify({ text, color })]);
+      await renumberAndRotate(c);
     });
-  }
-}
-
-export async function storageDumpNames() {
-  return Object.fromEntries((await dbAll("SELECT public_id, display from users WHERE elementCount > 0")).map(({ display, public_id }) => [public_id, display]))
-}
-
-export async function initialDatabase() {  
-  const creationDate = Date.now();
-  // Write Elements
-  await storageAddElement({
-    color: {
-      base: 'blue',
-      saturation: 0.5,
-      lightness: 0.5,
-    },
-    text: "Air",
-    creator1: 'God',
-    creator2: null,
-    creator1p: 'null-user',
-    creator2p: 'null-user',
-    createdOn: creationDate,
-  });
-  await storageAddElement({
-    color: {
-      base: 'brown',
-      saturation: -0.1,
-      lightness: -0.5,
-    },
-    text: "Earth",
-    creator1: 'God',
-    creator2: null,
-    creator1p: 'null-user',
-    creator2p: 'null-user',
-    createdOn: creationDate,
-  });
-  await storageAddElement({
-    color: {
-      base: 'orange',
-      saturation: 0,
-      lightness: 0,
-    },
-    text: "Fire",
-    creator1: 'God',
-    creator2: null,
-    creator1p: 'null-user',
-    creator2p: 'null-user',
-    createdOn: creationDate,
-  });
-  await storageAddElement({
-    color: {
-      base: 'dark-blue',
-      saturation: 0,
-      lightness: 0,
-    },
-    text: "Water",
-    creator1: 'God',
-    creator2: null,
-    creator1p: 'null-user',
-    creator2p: 'null-user',
-    createdOn: creationDate,
+    events.emit('reset', settings.dbId);
   });
 }
 
-export function storageGetEntryCount() {
-  return entryCount;
+export async function adminDeleteCombo(recipe: string) {
+  return serialize(async () => {
+    await tx(async (c) => {
+      const r = await c.query('DELETE FROM combos WHERE recipe = $1', [recipe]);
+      if (r.rowCount === 0) throw new Error('Combination not found');
+      await c.query('DELETE FROM suggestions WHERE recipe = $1', [recipe]);
+      await c.query(`DELETE FROM entries WHERE type = 'combo' AND data->>'recipe' = $1`, [recipe]);
+      await renumberAndRotate(c);
+    });
+    events.emit('reset', settings.dbId);
+  });
 }
-export function storageGetElementCount() {
-  return elementCount;
+
+export async function adminResetDatabase() {
+  return serialize(async () => {
+    await tx(async (c) => {
+      await c.query('TRUNCATE entries, elements, combos, suggestions, element_comments');
+      await c.query('UPDATE users SET element_count = 0, suggest_count = 0, vote_count = 0');
+      entryCount = 0;
+      elementCount = 0;
+      settings.dbId = randomUUID();
+      await c.query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value',
+        ['dbId', JSON.stringify(settings.dbId)]);
+    });
+    await seedStartingElements();
+    events.emit('reset', settings.dbId);
+  });
 }
+
+export async function adminSetBanned(publicId: string, banned: boolean) {
+  const r = await query('UPDATE users SET banned = $2 WHERE public_id = $1 RETURNING public_id', [publicId, banned]);
+  if (r.length === 0) throw new Error('User not found');
+}
+
+export async function adminDeleteSuggestion(recipe: string) {
+  return serialize(async () => {
+    const r = await query(`DELETE FROM suggestions WHERE recipe = $1 AND (data->>'finished')::boolean = false RETURNING recipe`, [recipe]);
+    if (r.length === 0) throw new Error('Pending suggestion not found');
+  });
+}
+
+export { pool };

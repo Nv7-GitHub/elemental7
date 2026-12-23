@@ -1,7 +1,7 @@
 import { delay, escapeHTML } from "../../shared/shared";
 import { Emitter } from '@reverse/emitter';
 import { playSound } from "./audio";
-import marked from 'marked';
+import { marked } from 'marked';
 import { AlertDialogOptions, ConfirmDialogOptions, PromptDialogOptions, CustomDialogOptions, DialogButton } from "../../shared/elem";
 
 let lastDialogClose = 0

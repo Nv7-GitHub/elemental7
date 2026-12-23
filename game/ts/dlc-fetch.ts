@@ -1,8 +1,9 @@
 import { AlertDialog, ConfirmDialog } from "./dialog";
 import { installTheme, ThemeEntry } from "./theme";
 import { connectApi, getSupportedServerTypes } from './api';
-import { resolve } from 'url';
-import { version } from "../../package.json";
+import { resolve } from '../../shared/url-resolve';
+declare const $version: string;
+const version = $version;
 import { installServer } from "./savefile";
 import { capitalize } from "@reverse/string";
 import { THEME_VERSION } from "./theme-version";

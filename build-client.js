@@ -1,154 +1,107 @@
-// builds the elemental client
-const config = require("./webpack.config")(true);
-const fs = require("fs-extra");
-const webpack = require("webpack");
-const path = require("path");
-const minifier = require("html-minifier");
-const terser = require("uglify-es");
-const chalk = require("chalk");
-const url = require("url");
-
-let version = require('./package.json').version;
-if (process.env.CONTEXT === 'deploy-preview') version += '-' + (process.env.COMMIT_REF || 'unknown').slice(0, 4);
-if (process.env.CONTEXT === 'branch-deploy') version += '-dev-' + (process.env.COMMIT_REF || 'unknown').slice(0, 4);
+// Builds the Elemental web client into ./dist_client
+//   node build-client.js          production build
+//   node build-client.js --dev    development build (source maps, no minify)
+//   node build-client.js --watch  development build, rebuild on change
+const fs = require('fs-extra');
+const path = require('path');
+const webpack = require('webpack');
+const { minify } = require('html-minifier-terser');
 
 process.chdir(__dirname);
 
-(async() => {
-    fs.pathExistsSync('./dist_client') && fs.removeSync("./dist_client");
+const watch = process.argv.includes('--watch');
+const prod = !watch && !process.argv.includes('--dev');
+const config = require('./webpack.config')(prod);
 
-    if(!process.argv.includes('-s')) {
-        // Webpack build
-        await new Promise((next) => {
-            webpack(config, (err, stats) => {
-                // errors
-                if (err) {
-                    console.error(err.stack || err);
-                    if (err.details) {
-                        console.error(err.details);
-                    }
-                    process.exit(1);
-                }
-    
-                const info = stats.toJson();
-    
-                // errors
-                if (stats.hasErrors()) {
-                    console.error(info.errors.join("\n\n"));
-                }
-    
-                // warnings
-                if (stats.hasWarnings()) {
-                    console.warn(info.warnings.join("\n"));
-                }
-    
-                next();
+let version = require('./package.json').version;
+if (process.env.BUILD_SUFFIX) version += '-' + process.env.BUILD_SUFFIX;
+
+const OUT = 'dist_client';
+
+function resolveUrl(base, rel) {
+    return new URL(rel, 'http://x' + base).pathname;
+}
+
+async function buildStatic() {
+    // Workshop themes and packs (keeps the original assets and sounds).
+    const workshopManifest = { themes: [], packs: [] };
+    fs.copySync('workshop', OUT + '/');
+    for (const kind of ['themes', 'packs']) {
+        for (const id of fs.readdirSync('workshop/' + kind)) {
+            const json = fs.readJSONSync(`workshop/${kind}/${id}/elemental.json`);
+            const entry = {
+                url: `/${kind}/${id}`,
+                id: json.id,
+                name: json.name,
+                author: json.author,
+                description: json.description,
+                icon: json.icon ? resolveUrl(`/${kind}/${id}/`, json.icon) : undefined,
+            };
+            if (kind === 'themes') {
+                entry.contains = ['styles', 'colors', 'sounds', 'music', 'sketch'].filter((y) => y in json);
+            }
+            workshopManifest[kind].push(entry);
+            delete json['$schema'];
+            fs.writeFileSync(`${OUT}/${kind}/${id}/elemental.json`, JSON.stringify(json));
+        }
+    }
+    fs.writeJSONSync(OUT + '/workshop.json', workshopManifest);
+
+    // HTML views
+    for (const file of fs.readdirSync('game/views')) {
+        let html = fs.readFileSync(path.join('game/views', file), 'utf8')
+            .replace(/\{CURRENT_VERSION\}/g, version)
+            .replace(/\{TARGET_CURRENT_VERSION\}/g, version);
+        if (prod) {
+            html = await minify(html, {
+                caseSensitive: true,
+                collapseWhitespace: true,
+                conservativeCollapse: true,
+                minifyCSS: true,
+                minifyJS: true,
+                removeComments: true,
+                removeScriptTypeAttributes: true,
+                removeStyleLinkTypeAttributes: true,
+                useShortDoctype: true,
             });
-        });
+        }
+        fs.writeFileSync(path.join(OUT, file), html);
     }
 
-    const workshopManifest = {
-        themes: [],
-        packs: [],
-    };
-    fs.copySync('workshop', 'dist_client/');
+    fs.copySync('res', OUT + '/');
+    fs.copySync('game/pwa', OUT + '/');
+    fs.copySync('node_modules/p5/lib/p5.min.js', OUT + '/p5.min.js');
+    const monaco = require('./monaco-editor-files.json');
+    for (const f of monaco.files) {
+        fs.copySync(path.join(__dirname, monaco.base, f), path.join(OUT, 'vs', f));
+    }
+    fs.writeFileSync(OUT + '/version', version);
+    fs.copyFileSync('changelog.md', OUT + '/changelog.md');
+    fs.copyFileSync('CREDITS.md', OUT + '/credits.md');
+}
 
-    fs.readdirSync('workshop/themes').forEach((id) => {
-        const json = (fs.readJSONSync('workshop/themes/' + id + '/elemental.json'));
+function report(err, stats) {
+    if (err) {
+        console.error(err.stack || err);
+        return false;
+    }
+    const info = stats.toJson({ all: false, errors: true, warnings: true });
+    if (stats.hasErrors()) console.error(info.errors.map((e) => e.message || e).join('\n\n'));
+    if (stats.hasWarnings()) console.warn(info.warnings.map((e) => e.message || e).join('\n'));
+    console.log(`[build] webpack ${stats.hasErrors() ? 'FAILED' : 'ok'} in ${stats.endTime - stats.startTime}ms`);
+    return !stats.hasErrors();
+}
 
-        workshopManifest.themes.push({
-            url: '/themes/' + id,
-            id: json.id,
-            name: json.name,
-            author: json.author,
-            description: json.description,
-            icon: json.icon ? url.resolve('/themes/' + id + '/', json.icon) : undefined,
-            contains: ['styles', 'colors', 'sounds', 'music', 'sketch'].filter(y => y in json),
-        });
-        delete json['$schema'];
-        fs.writeFileSync('dist_client/themes/' + id + '/elemental.json', JSON.stringify(json))
-    });
-    fs.readdirSync('workshop/packs').forEach((id) => {
-        const json = (fs.readJSONSync('workshop/packs/' + id + '/elemental.json'));
-
-        workshopManifest.packs.push({
-            url: '/packs/' + id,
-            id: json.id,
-            name: json.name,
-            author: json.author,
-            description: json.description,
-            icon: json.icon ? url.resolve('/packs/' + id + '/', json.icon) : undefined
-        });
-
-        delete json['$schema'];
-
-        fs.writeFileSync('dist_client/packs/' + id + '/elemental.json', JSON.stringify(json))
-    });
-    fs.ensureDirSync("./dist_client");
-
-    fs.writeJSONSync('dist_client/workshop.json', workshopManifest)
-
-    // Minify HTML Files
-    fs.readdirSync("./game/views").forEach(file => {
-        let input_html = fs.readFileSync(path.join(__dirname, "game/views/", file)).toString();
-        input_html = input_html
-            .replace('{CURRENT_VERSION}', version)
-            .replace('{TARGET_CURRENT_VERSION}', require('./package.json').version)
-            .replace(/\<script\>((.|\n|\r)*?)\<\/script\>/g, (src) => {
-            let js = src.substring(8, src.length - 9);
-            
-            let result = terser.minify(js, {
-                warnings: true,
-                mangle: {
-                    toplevel: true
-                }
-            });
-
-            if (result.error) {
-                console.log(chalk.red("Minification Error!"))
-                console.log(chalk.red(result.error.message));
-                console.log("At " + result.error.filename + result.error.line + "," + result.error.col);
-                return;
-            } else {
-                if (result.warnings) {
-                    result.warnings.forEach(warning => {
-                        console.warn(chalk.yellow("[WARN] " + warning));
-                    });
-                }
-            }
-
-            return "<script>" + result.code + "</script>";
-        });
-        const output_html = minifier.minify(input_html, {
-            caseSensitive: true,
-            collapseWhitespace: true,
-            minifyURLs: true,
-            minifyCSS: true,
-            minifyJS: true,
-            removeComments: true,
-            removeAttributeQuotes: true,
-            removeOptionalTags: true,
-            removeRedundantAttributes: true,
-            removeScriptTypeAttributes: true,
-            removeStyleLinkTypeAttributes: true,
-            useShortDoctype: true
-        });
-        fs.writeFileSync(path.join("./dist_client/", file), output_html);
-    });
-    fs.copySync('res', 'dist_client/');
-    fs.copySync('game/pwa', 'dist_client/');
-    fs.copySync('node_modules/p5/lib/p5.min.js', 'dist_client/p5.min.js');
-    const monacoEditor = require('./monaco-editor-files.json')
-    monacoEditor.files.forEach((f) => {
-        fs.copySync(path.join(__dirname, monacoEditor.base, f), path.join('dist_client/vs/', f));
-    })
-    fs.writeFileSync('dist_client/version', version);
-    fs.copyFileSync('changelog.md', 'dist_client/changelog.md');
-    fs.appendFileSync('dist_client/_redirects',
-        '\n' +
-        workshopManifest.packs
-            .concat(...workshopManifest.themes)
-            .map(x => `${x.url} https://github.com/davecaruso/elemental4/tree/master/workshop${x.url}`)
-            .join('\n')
-    );
+(async () => {
+    fs.removeSync(OUT);
+    fs.ensureDirSync(OUT);
+    await buildStatic();
+    if (watch) {
+        webpack(config).watch({}, (err, stats) => report(err, stats));
+        console.log('[build] watching for changes...');
+    } else {
+        const ok = await new Promise((done) => webpack(config, (err, stats) => done(report(err, stats))));
+        if (!ok) process.exit(1);
+        console.log(`[build] client ${version} written to ${OUT}/`);
+    }
 })();

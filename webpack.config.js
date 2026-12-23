@@ -1,46 +1,55 @@
 const path = require('path');
 const webpack = require('webpack');
-const gamedir = path.resolve(__dirname, 'game');
-const BundleAnalyzerPlugin = require('webpack-bundle-analyzer').BundleAnalyzerPlugin;
 
+const pkg = require('./package.json');
 const date = new Date();
-const build_date = `${date.getFullYear()}-${date.getMonth().toString().padStart(2,'0')}-${date.getDate().toString().padStart(2,'0')} ${date.getHours()}:${date.getMinutes().toString().padStart(2,'0')}`
+const build_date = date.toISOString().slice(0, 16).replace('T', ' ');
 
-let version = require('./package.json').version;
-if (process.env.CONTEXT === 'deploy-preview') version += '-' + (process.env.COMMIT_REF || 'unknown').slice(0, 4);
-if (process.env.CONTEXT === 'branch-deploy') version += '-dev-' + (process.env.COMMIT_REF || 'unknown').slice(0, 4);
+let version = pkg.version;
+if (process.env.BUILD_SUFFIX) version += '-' + process.env.BUILD_SUFFIX;
 
 module.exports = (prod = false) => ({
-    entry: [
-        path.resolve(gamedir, 'ts/index.ts'),
-    ],
+    entry: {
+        // The full game. Only loaded inside the game window (/play).
+        elemental: path.resolve(__dirname, 'game/ts/index.ts'),
+        // The home screen. Kept tiny so the landing page loads instantly.
+        home: path.resolve(__dirname, 'game/home/home.ts'),
+    },
     module: {
         rules: [
             {
                 test: /\.ts$/,
-                use: 'ts-loader',
-                exclude: /node_modules/
+                loader: 'ts-loader',
+                exclude: /node_modules/,
+                options: {
+                    // Type errors in the legacy client should not block a build; run `npx tsc --noEmit` to see them.
+                    transpileOnly: true,
+                    configFile: path.resolve(__dirname, 'tsconfig.json'),
+                },
             },
-        ]
+        ],
     },
     plugins: [
         new webpack.DefinePlugin({
             $version: JSON.stringify(version),
-            $isDevDeployBranch: (process.env.CONTEXT === 'deploy-preview') || (process.env.CONTEXT === 'branch-preview'),
+            $isDevDeployBranch: JSON.stringify(!prod),
             $production: JSON.stringify(prod),
             $build_date: JSON.stringify(build_date),
         }),
-        new webpack.IgnorePlugin(/polling-xhr\.js/),
-        new webpack.IgnorePlugin(/react/),
-        // new BundleAnalyzerPlugin()
+        // @reverse/state optionally requires react inside a try/catch; we never use it.
+        new webpack.IgnorePlugin({ resourceRegExp: /^react$/ }),
     ],
     resolve: {
-        extensions: ['.ts', '.js', '.json']
+        extensions: ['.ts', '.js', '.json'],
+        fallback: { url: false, fs: false, path: false },
     },
     output: {
-        filename: 'elemental.js',
-        path: path.resolve(__dirname, 'dist_client')
+        filename: '[name].js',
+        chunkFilename: 'chunks/[name].[contenthash:8].js',
+        publicPath: '/',
+        path: path.resolve(__dirname, 'dist_client'),
     },
-    devtool: prod ? "none" : "source-map",
-    mode: prod ? "production" : "development"
+    performance: { hints: false },
+    devtool: prod ? false : 'source-map',
+    mode: prod ? 'production' : 'development',
 });

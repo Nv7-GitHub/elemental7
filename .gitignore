@@ -7,3 +7,6 @@ dist_*
 
 # Nv7
 creds.go
+*.env
+!config/*.env.example
+.DS_Store

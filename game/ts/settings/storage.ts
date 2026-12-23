@@ -6,6 +6,7 @@ import { formatDate } from "../../../shared/shared";
 
 declare const $build_date: string;
 declare const $production: string;
+declare const $version: string;
 
 export function storageSettings() {
   document.querySelectorAll('[data-reset-button]').forEach(elem => {
@@ -52,7 +53,7 @@ export function storageSettings() {
     zip.file("readme.txt", [
       `This is a data dump for Elemental 4`,
       ``,
-      `Elemental v${require('../../../package.json').version}${$production ? '' : ' (Local Build)'}`,
+      `Elemental v${$version}${$production ? '' : ' (Local Build)'}`,
       `Built on ${$build_date}`,
       `${browserInfo.browserName} ${browserInfo.fullVersion} on ${browserInfo.osName}`,
       `Exported on ${formatDate(new Date())}`

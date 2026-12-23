@@ -12,7 +12,7 @@ import { AlertDialog } from './dialog';
 import { getConfigBoolean } from './savefile';
 import { Howler } from 'howler';
 import { setWorkerRegistration } from './service-worker';
-import marked from 'marked';
+import { marked } from 'marked';
 
 declare const $production: string;
 declare const $version: string;
@@ -217,31 +217,10 @@ async function boot(MenuAPI: MenuAPI) {
   }
   playMusicTrack(getNextMusic());
 
-  if (await caches.has('monaco_editor')) {
-    caches.delete('monaco_editor');
-  }
-  if (await caches.has('secondary_cache')) {
-    caches.delete('secondary_cache');
-  }
-
-  if(!await caches.has('secondary_cache_v2')) {
-    const monacoCache = await caches.open('secondary_cache_v2');
-
-    Promise.all(require('../../monaco-editor-files.json').files.map(x => `/vs/${x}`).concat('/p5.min.js')
-      .map(async (url, i, a) => {
-        await monacoCache.add(url);
-        if (url === '/p5.min.js') {
-          const p5tag = document.createElement('script');
-          p5tag.src = '/p5.min.js';
-          p5tag.async = true;
-          document.head.appendChild(p5tag);
-        }
-      }))
-  } else {
-    const p5tag = document.createElement('script');
-    p5tag.src = '/p5.min.js';
-    p5tag.async = true;
-    document.head.appendChild(p5tag);
+  // Older builds pre-downloaded the Monaco editor and p5 on every launch. They are now
+  // loaded on demand (theme editor / tree view / p5 backgrounds), so drop those caches.
+  for (const old of ['monaco_editor', 'secondary_cache', 'secondary_cache_v2']) {
+    if (await caches.has(old)) caches.delete(old);
   }
 }
 async function kill() {
