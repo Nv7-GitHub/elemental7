@@ -1,7 +1,7 @@
 // Glue between the game window and the Elemental 12 home page.
-import { isDark, normalizeUrl, onThemeChange, setProgress, SINGLEPLAYER } from "../../shared/e12-client";
+import { isDark, normalizeUrl, onThemeChange, probeServer, setProgress, SINGLEPLAYER } from "../../shared/e12-client";
 import { addDLCByUrl } from "./dlc-fetch";
-import { getServer } from "./savefile";
+import { getServer, installServer } from "./savefile";
 import { gameChannel, setActiveServer } from "./server-manager";
 import { disableTheme, enableTheme, getEnabledThemeList, updateMountedCss } from "./theme";
 import { createLoadingUi } from "./loading";
@@ -15,7 +15,13 @@ export async function applyRequestedServer() {
   if (!requested) return;
   const url = requested.startsWith('internal:') ? requested : normalizeUrl(requested);
   if (!url.startsWith('internal:') && !(await getServer(url))) {
-    await addDLCByUrl(url, 'server', true);
+    try {
+      // The same probe the home page uses: also understands old servers without /elemental.json.
+      const p = await probeServer(url);
+      await installServer(url, { type: p.type, name: p.name, description: p.description, icon: p.icon });
+    } catch {
+      await addDLCByUrl(url, 'server', true);
+    }
   }
   await setActiveServer(url);
   // Drop the query so reloading the window keeps whatever server is picked in-game.

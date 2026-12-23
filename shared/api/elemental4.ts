@@ -86,9 +86,9 @@ export class Elemental4API
           color: `${entry.color.base}_${entry.color.saturation}_${entry.color.lightness}`,
           text: entry.text,
         },
-        createdOn: entry.createdOn,
+        createdOn: entry.createdOn || 0,
         stats: {
-          creators: entry.creators,
+          creators: entry.creators || [],
           comments: [],
           fundamentals: {
             air: entry.text.toLowerCase() === 'air' ? 1 : 0,
@@ -105,7 +105,7 @@ export class Elemental4API
         }
       } as Elem);
       // TODO get public client id
-      if (entry.creators.includes(this.saveFile.get('clientPublic'))) {
+      if ((entry.creators || []).includes(this.saveFile.get('clientPublic'))) {
         console.log('Request Comment', entry);
       // if (false) {
         // const mark = await this.ui.prompt({
@@ -293,6 +293,16 @@ export class Elemental4API
             });
             progress.on('done', async(text) => {
               downloadProgress = 1;
+              // Some servers do not end the last entry with a newline.
+              if (data.trim() && !stop) {
+                const last = data;
+                data = '';
+                try {
+                  queue(JSON.parse(last)).catch((e) => { stop = true; err(e); });
+                } catch (error) {
+                  err(error);
+                }
+              }
               if(text.length === 0) {
                 ui?.status('Updating Database', 1);
                 done();

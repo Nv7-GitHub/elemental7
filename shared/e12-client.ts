@@ -133,9 +133,26 @@ async function fetchWithTimeout(url: string, ms: number, init?: RequestInit) {
  *  1. /elemental.json (every Elemental 4, 7 and 12 server, and Nv7's servers)
  *  2. the Elemental 4 entry-log endpoint, for very old Elemental 4 servers without a manifest
  */
+/**
+ * Finds out what kind of server lives at an address. When no scheme was typed and this page
+ * is itself plain http (e.g. behind a reverse proxy without TLS), https is tried first and
+ * then http.
+ */
 export async function probeServer(input: string, timeoutMs = 6000): Promise<ProbeResult> {
   const url = normalizeUrl(input);
   if (!url) throw new Error('Enter a server address.');
+  const typedScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test((input || '').trim());
+  if (!typedScheme && url.startsWith('https://') && location.protocol === 'http:') {
+    try {
+      return await probeUrl(url, timeoutMs);
+    } catch {
+      return probeUrl('http://' + url.slice('https://'.length), timeoutMs);
+    }
+  }
+  return probeUrl(url, timeoutMs);
+}
+
+async function probeUrl(url: string, timeoutMs: number): Promise<ProbeResult> {
   if (url === SINGLEPLAYER) {
     return { url, type: SINGLEPLAYER, family: 'singleplayer', name: 'Singleplayer', label: describeType(SINGLEPLAYER).label, scoreboard: false };
   }
