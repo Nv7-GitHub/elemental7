@@ -58,8 +58,8 @@ export const builtInApis = {
   },
   'internal:singleplayer': {
     type: "internal:singleplayer",
-    name: "Singleplayer with Element Packs",
-    description: "Create Element Packs to create your own Elemental Game, or play back shut down databases.",
+    name: "Singleplayer",
+    description: "Play element packs (Elemental 2, the Elemental 3 archive and more) or invent your own elements. Runs entirely in your browser; pick a pack from the Save File list.",
     icon: location.origin + '/singleplayer.png',
   },
   'internal:all-colors': {

@@ -12,6 +12,7 @@ import { updateSuggestion } from "./utils";
 import { getElementMargin } from "./utils";
 import { closeSuggestionMenu, openSuggestionMenu, shareSuggestion, submitSuggestion } from "./element-game/listeners";
 import { startSearch } from "./element-game/search";
+import { dynamicColorFromDisplay } from "./element-color";
 
 export const maxElementNameLength = 240;
 export let elementContainer: HTMLElement;
@@ -179,13 +180,7 @@ export function InitElementGameUi() {
     });
   });
   document.querySelector('#left-element').addEventListener('click', () => {
-    const [base, saturation, lightness] = suggestLeft.display.color.split('_');
-    
-    suggestResult.color = {
-      base: base as any,
-      saturation: parseFloat(saturation),
-      lightness: parseFloat(lightness),
-    };
+    suggestResult.color = dynamicColorFromDisplay(suggestLeft.display.color);
     suggestResult.text = suggestLeft.display.text;
     updateSuggestion();
   });
@@ -220,13 +215,7 @@ export function InitElementGameUi() {
     api.downvoteSuggestion([suggestLeft.id, suggestRight.id], suggestOther3);
   })
   document.querySelector('#right-element').addEventListener('click', () => {
-    const [base, saturation, lightness] = suggestRight.display.color.split('_');
-
-    suggestResult.color = {
-      base: base as any,
-      saturation: parseFloat(saturation),
-      lightness: parseFloat(lightness),
-    };
+    suggestResult.color = dynamicColorFromDisplay(suggestRight.display.color);
     suggestResult.text = suggestRight.display.text;
     updateSuggestion();
   });

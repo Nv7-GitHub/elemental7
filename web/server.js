@@ -35,7 +35,7 @@ function runtimeConfig() {
   }
   return {
     siteName: env.SITE_NAME || 'Elemental 12',
-    servers: list(env.GAME_SERVERS || 'http://localhost:8001'),
+    servers: list(env.GAME_SERVERS || 'http://localhost:8002,http://localhost:8001'),
     legacyServers: legacy,
     singleplayer: env.SINGLEPLAYER !== 'false',
   };

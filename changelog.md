@@ -4,11 +4,11 @@
 - The game now opens in its own pop-out window
 - Light, dark and automatic colour themes (also applied in the game)
 - Add any Elemental 12, Elemental 7 or Elemental 4 server from the home screen
-- Singleplayer (element packs) is back in the server list
+- Singleplayer works again, fully offline: pick Elemental 2, the Elemental 3 archive, Melecie's Magic, The Shade Pack or Freeplay on the home screen, and invent your own elements for missing combinations
 
 ### Servers
 - Servers now store their data in Postgres; each server has its own database
-- Anarchy mode (suggestions are added instantly) and voting mode
+- Two servers out of the box: Normal (suggestions are voted in) and Anarchy (suggestions are added instantly)
 - New admin client for server settings, elements, combinations, players and suggestions
 - Still compatible with Elemental 4 and Elemental 7 clients
 - Every service (web client, each game server, admin) runs on its own port over plain HTTP, ready for a reverse proxy

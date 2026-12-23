@@ -2,7 +2,7 @@
 // proxies their requests to each game server's /api/admin API using ADMIN_TOKEN, so the
 // token never reaches the browser.
 //
-//   ADMIN_PORT=8090 ADMIN_PASSWORD=... ADMIN_TOKEN=... ADMIN_SERVERS=anarchy=http://localhost:8001 \
+//   ADMIN_PORT=8090 ADMIN_PASSWORD=... ADMIN_TOKEN=... ADMIN_SERVERS=normal=http://localhost:8002,anarchy=http://localhost:8001 \
 //     node dist_server/admin/server.js [--env config/admin.env]
 import express, { Request, Response, NextFunction } from 'express';
 import { randomBytes, timingSafeEqual, createHash } from 'crypto';
@@ -34,7 +34,7 @@ interface Backend {
 
 /** ADMIN_SERVERS: comma separated "url" or "label=url" entries; append "#token" to use a different token for one server. */
 function parseServers(): Backend[] {
-  return (env.ADMIN_SERVERS || env.GAME_SERVERS || 'http://localhost:8001')
+  return (env.ADMIN_SERVERS || env.GAME_SERVERS || 'normal=http://localhost:8002,anarchy=http://localhost:8001')
     .split(',').map((s) => s.trim()).filter(Boolean)
     .map((entry, id) => {
       let label = '';

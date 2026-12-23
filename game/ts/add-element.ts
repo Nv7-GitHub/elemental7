@@ -2,7 +2,7 @@ import { randomOf } from "@reverse/random";
 import { Elem } from "../../shared/elem";
 import { escapeHTML } from "../../shared/shared";
 import { getAPI } from "./api";
-import { getClassFromDisplay } from "./element-color";
+import { dynamicColorFromDisplay, getClassFromDisplay } from "./element-color";
 import { elementContainer, setSuggestResult, setTutorial2Visible, suggestContainer, suggestHint, suggestLeftElem, suggestOther1Downvote, suggestOther1Elem, suggestOther2Downvote, suggestOther2Elem, suggestOther3Downvote, suggestOther3Elem, suggestOtherHeader, suggestResultElem, suggestRightElem } from "./element-game";
 import { elementPopAnimation } from "./element-game/element-animations";
 import { elemClick, elemContextMenu } from "./element-handlers";
@@ -84,14 +84,8 @@ export function addElementToGame(element: Elem, sourceLocation?: HTMLElement, du
 }
 
 export function showSuggestion(element: Elem, element2: Elem) {
-  const [base, saturation, lightness] = randomOf([element, element2]).display.color.split('_');
-          
   setSuggestResult({
-    color: {
-      base: base as any,
-      lightness: parseFloat(lightness),
-      saturation: parseFloat(saturation),
-    },
+    color: dynamicColorFromDisplay(randomOf([element, element2]).display.color),
     text:'New Element'
   }, element, element2)
 

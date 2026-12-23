@@ -17,9 +17,12 @@ newest elements. The game itself opens in its own pop-out window.
 - **Fewer downloads.** Nothing is downloaded up front: the client loads code for old server types, the tree view
   (p5) and the theme editor (Monaco) only when you use them. The game script is about 120 KB gzipped.
 - **New server** on PostgreSQL. Each game server runs as its own process on its own port, with its own database
-  on a shared database server. Modes: **anarchy** (the first suggestion for a combination is added straight away)
-  and **voting** (the classic Elemental 4/7 rules).
-- **Singleplayer** runs entirely in the browser with element packs, as before.
+  on a shared database server. Two servers come set up: **Normal**, where suggestions are voted in (the classic
+  Elemental 4/7 rules), and **Anarchy**, where the first suggestion for a combination is added straight away.
+- **Singleplayer** runs entirely in the browser. Pick a pack on the home screen (Elemental 2, the Elemental 3
+  archive, Melecie's Magic, The Shade Pack) or Freeplay, and turn any combination a pack lacks into your own
+  element. Each pack keeps its own progress. Packs are compiled at build time, so Elemental 3's 27,208 elements
+  are a single download of about 0.5 MB.
 - **Admin client** on its own port: server settings, renaming and recolouring elements, removing recipes, blocking
   players, pending votes, an activity log and a database reset.
 - **Add your own server** from the home screen. Older Elemental 4 and Elemental 7 servers still work through a
@@ -35,7 +38,7 @@ separate subdomains.
 | Service | Command | Default port | Example subdomain |
 | --- | --- | --- | --- |
 | Web client (home screen and game) | `npm run start:web` | `WEB_PORT=8080` | `play.example.com` |
-| Game server, one per mode or community | `npm run start:server` | `PORT=8001` | `anarchy.example.com` |
+| Game servers: Normal and Anarchy, or as many as you like | `npm run start:server` | `PORT=8002`, `8001` | `normal.example.com`, `anarchy.example.com` |
 | Admin client | `npm run start:admin` | `ADMIN_PORT=8090` | `admin.example.com` |
 | PostgreSQL (yours) | | 5432 | not public |
 
@@ -48,15 +51,16 @@ cp .env.example .env
 ```
 
 Edit `.env`: set `POSTGRES_PASSWORD`, `ADMIN_TOKEN` (any long random string), `ADMIN_PASSWORD` and
-`GAME_SERVERS` (the public address of your game server, for example `https://anarchy.example.com`). Then:
+`GAME_SERVERS` (the public addresses of your game servers, for example
+`https://normal.example.com,https://anarchy.example.com`). Then:
 
 ```bash
 docker compose up -d --build
 ```
 
-This starts Postgres, the web client on 8080, an anarchy server on 8001 and the admin client on 8090. To use a
-database server you already run, delete the `db` service from `docker-compose.yml` and set `DATABASE_URL` in `.env`.
-A second (voting) server is in the compose file, commented out.
+This starts Postgres, the web client on 8080, the Normal server on 8002, the Anarchy server on 8001 and the admin
+client on 8090. Each game server gets its own database on the same Postgres. To use a database server you already
+run, delete the `db` service from `docker-compose.yml` and set `DATABASE_URL` in `.env`.
 
 ## Running without Docker
 
@@ -74,6 +78,7 @@ npm run build
 cp config/shared.env.example config/shared.env
 cp config/web.env.example config/web.env
 cp config/admin.env.example config/admin.env
+cp config/server-normal.env.example config/server-normal.env
 cp config/server-anarchy.env.example config/server-anarchy.env
 ```
 
@@ -86,7 +91,8 @@ npm run start:all
 `start:all` runs the web client, the admin client (only if `ADMIN_PASSWORD` is set) and one game server for every
 `config/server-*.env` file. The part of the file name after `server-` becomes the server ID, so
 `server-anarchy.env` uses the database `elemental_anarchy`. Crashed services are restarted. Values in the config
-files win over the environment `start:all` was started with.
+files win over the environment `start:all` was started with. With no `server-*.env` files at all, it starts
+Normal on 8002 and Anarchy on 8001.
 
 You can also run each service on its own, with environment variables or an env file:
 
@@ -126,7 +132,7 @@ WEB_URL=https://play.example.com ADMIN_URL=https://admin.example.com npm test
 | --- | --- | --- |
 | `WEB_PORT` | `8080` | |
 | `SITE_NAME` | `Elemental 12` | |
-| `GAME_SERVERS` | `http://localhost:8001` | Public server addresses shown on the home screen, comma separated |
+| `GAME_SERVERS` | `http://localhost:8002,http://localhost:8001` | Public server addresses shown on the home screen, comma separated |
 | `LEGACY_SERVERS` | Nv7's original servers | Offered in "Add a server"; set it empty to hide the list |
 | `SINGLEPLAYER` | `true` | |
 

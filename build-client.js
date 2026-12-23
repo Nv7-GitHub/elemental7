@@ -6,6 +6,7 @@ const fs = require('fs-extra');
 const path = require('path');
 const webpack = require('webpack');
 const { minify } = require('html-minifier-terser');
+const { compileLite, compileElemental3 } = require('./shared/pack-compile');
 
 process.chdir(__dirname);
 
@@ -20,6 +21,34 @@ const OUT = 'dist_client';
 
 function resolveUrl(base, rel) {
     return new URL(rel, 'http://x' + base).pathname;
+}
+
+/**
+ * Compiles a workshop pack into the compact pack.json that singleplayer loads, and removes the
+ * raw source files from the build so they are not deployed.
+ */
+function compilePack(id, json) {
+    const dir = `workshop/packs/${id}`;
+    const files = (json.files || []).map((f) => path.join(dir, f));
+    let compiled;
+    try {
+        if (json.format === 'elemental3') {
+            const [elements, equations] = files.map((f) => fs.readJSONSync(f));
+            compiled = compileElemental3(elements, equations, json);
+        } else {
+            compiled = compileLite(files.map((f) => fs.readFileSync(f, 'utf8')).join('\n'), json);
+        }
+    } catch (error) {
+        console.warn(`[build] pack ${id} could not be compiled: ${error.message}`);
+        return null;
+    }
+    const { warnings, ...data } = compiled;
+    data.id = json.id || id;
+    if (json.icon) data.icon = resolveUrl(`/packs/${id}/`, json.icon);
+    if (warnings.length) console.log(`[build] pack ${id}: ${warnings.slice(0, 3).join('; ')}`);
+    for (const f of json.files || []) fs.removeSync(path.join(OUT, 'packs', id, f));
+    fs.writeFileSync(`${OUT}/packs/${id}/pack.json`, JSON.stringify(data));
+    return data;
 }
 
 async function buildStatic() {
@@ -39,6 +68,13 @@ async function buildStatic() {
             };
             if (kind === 'themes') {
                 entry.contains = ['styles', 'colors', 'sounds', 'music', 'sketch'].filter((y) => y in json);
+            }
+            if (kind === 'packs') {
+                const compiled = compilePack(id, json);
+                if (compiled) {
+                    entry.data = `/packs/${id}/pack.json`;
+                    entry.elements = compiled.elements.length;
+                }
             }
             workshopManifest[kind].push(entry);
             delete json['$schema'];

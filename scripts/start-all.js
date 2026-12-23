@@ -7,7 +7,7 @@
 //   config/server-*.env      one game server per file   (PORT, SERVER_ID, SERVER_MODE, ...)
 //
 // Values in these files win over the environment start-all was launched with. With no server-*.env
-// file at all, one anarchy server is started on port 8001.
+// file at all, a Normal (voting) server starts on port 8002 and an Anarchy server on port 8001.
 //
 //   npm run build && npm run start:all
 const { spawn } = require('child_process');
@@ -35,8 +35,9 @@ const serverFiles = fs.existsSync(CONFIG)
   ? fs.readdirSync(CONFIG).filter((f) => /^server-.+\.env$/.test(f)).sort()
   : [];
 if (serverFiles.length === 0) {
-  console.log('[start-all] no config/server-*.env files, starting one anarchy server on port 8001');
-  add('server', 'dist_server/server/index.js', null, { SERVER_ID: 'anarchy', PORT: '8001' });
+  console.log('[start-all] no config/server-*.env files, starting Normal (voting) on 8002 and Anarchy on 8001');
+  add('normal', 'dist_server/server/index.js', null, { SERVER_ID: 'normal', SERVER_MODE: 'voting', PORT: '8002' });
+  add('anarchy', 'dist_server/server/index.js', null, { SERVER_ID: 'anarchy', SERVER_MODE: 'anarchy', PORT: '8001' });
 } else {
   for (const f of serverFiles) {
     const id = f.replace(/^server-|\.env$/g, '');

@@ -138,7 +138,17 @@ async function boot(MenuAPI: MenuAPI) {
           '/changelog.md',
           '/chrome-bypass.mp3',
         ].map(async (url, i, a) => {
-          await cache.add(url);
+          // Fetch fresh copies and store only complete (200) responses. Firefox can hand
+          // cache.add() a partial 206 response for media the page is already playing, which
+          // used to throw and stop the game from starting. A file that cannot be cached is
+          // skipped: it is only needed for offline play.
+          try {
+            const res = await fetch(url, { cache: 'no-store' });
+            if (res.status === 200) await cache.put(url, res);
+            else console.warn(`[cache] skipped ${url}: HTTP ${res.status}`);
+          } catch (error) {
+            console.warn(`[cache] skipped ${url}:`, error);
+          }
           count++;
           ui.status('Downloading Game Files', count/(a.length));
         }),
@@ -203,12 +213,21 @@ async function boot(MenuAPI: MenuAPI) {
 
   localStorage.cache = MenuAPI.cache;
 
-  while (Howler.ctx.state === 'suspended') {
-    await AlertDialog({
-      title: 'Autoplay Disabled',
-      text: 'Click OK on this dialog to enable audio autoplay. [Learn More](/chrome_autoplay)',
-    });
-    await delay(350);
+  // Browsers (Firefox especially) keep audio paused in a new window until the player
+  // interacts with it. Start the game straight away and switch sound on at the first click
+  // or key press, instead of blocking on a dialog that can loop forever when no audio
+  // device is available.
+  if (Howler.ctx && Howler.ctx.state === 'suspended') {
+    const unlock = () => {
+      Howler.ctx.resume().then(() => {
+        if (Howler.ctx.state === 'running') {
+          window.removeEventListener('pointerdown', unlock, true);
+          window.removeEventListener('keydown', unlock, true);
+        }
+      }).catch(() => {});
+    };
+    window.addEventListener('pointerdown', unlock, true);
+    window.addEventListener('keydown', unlock, true);
   }
 
   MenuAPI.showGame && MenuAPI.showGame();

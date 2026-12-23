@@ -63,7 +63,7 @@ export const DB_SSL = bool('DB_SSL', false);
 
 /** Default settings. Once the server has started, these can be changed in the admin client. */
 export const DEFAULT_MODE: ServerMode = str('SERVER_MODE', 'anarchy') === 'voting' ? 'voting' : 'anarchy';
-export const DEFAULT_NAME = str('SERVER_NAME', DEFAULT_MODE === 'anarchy' ? 'Anarchy' : 'Elemental Server');
+export const DEFAULT_NAME = str('SERVER_NAME', DEFAULT_MODE === 'anarchy' ? 'Anarchy' : 'Normal');
 export const DEFAULT_DESCRIPTION = str('SERVER_DESCRIPTION',
   DEFAULT_MODE === 'anarchy'
     ? 'Anarchy mode: the first suggestion for a combination is added instantly.'

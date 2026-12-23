@@ -134,6 +134,9 @@ select:focus, input:focus { outline: 2px solid var(--accent); outline-offset: 0;
 .hero-text { flex: 1 1 320px; }
 .hero-text p { color: var(--muted); margin: 8px 0 0; }
 .hero-play { display: flex; flex-direction: column; align-items: center; gap: 8px; flex: 0 0 auto; text-align: center; }
+.pack-pick { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; color: var(--muted); }
+.pack-pick select { max-width: 220px; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; }
+.pack-pick[hidden] { display: none; }
 .play-meta { display: flex; flex-direction: column; align-items: center; font-size: 0.85rem; color: var(--muted); }
 .game-status { color: var(--ok); font-weight: 500; }
 .hint { font-size: 0.85rem; color: var(--muted); margin: 0; max-width: 260px; }

@@ -69,6 +69,12 @@ export function startBridge(connectApi: (url: string, config: any, ui: any) => P
       if (m?.type === 'switch-server' && typeof m.server === 'string') {
         window.focus();
         connect(m.server === SINGLEPLAYER ? m.server : normalizeUrl(m.server));
+      } else if (m?.type === 'switch-pack' && typeof m.pack === 'string') {
+        // Singleplayer packs are save files of the singleplayer server.
+        if (localStorage.getItem('config-server') === SINGLEPLAYER) {
+          window.focus();
+          import('./api').then(({ setAPISaveFile }) => setAPISaveFile(m.pack));
+        }
       }
     };
   }

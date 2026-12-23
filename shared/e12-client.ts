@@ -6,7 +6,13 @@ export const KEYS = {
   selected: 'e12:selected-server',
   theme: 'e12:theme',
   progress: 'e12:progress',
+  /** Pack chosen for singleplayer (shared by the home page and the game window). */
+  spPack: 'e12:sp-pack',
 };
+/** Pack singleplayer starts with when the player has not picked one. */
+export const DEFAULT_PACK = 'elemental2';
+/** Built-in pack with only the four basic elements: everything else is made by the player. */
+export const FREEPLAY_PACK = 'freeplay';
 export const GAME_CHANNEL = 'e12-game';
 export const GAME_WINDOW_NAME = 'elemental12-game';
 export const SINGLEPLAYER = 'internal:singleplayer';
@@ -250,7 +256,8 @@ export type GameMessage =
   | { type: 'hello'; server: string | null }
   | { type: 'bye' }
   | { type: 'server-changed'; server: string }
-  | { type: 'switch-server'; server: string };
+  | { type: 'switch-server'; server: string }
+  | { type: 'switch-pack'; pack: string };
 
 export function openChannel(onMessage: (m: GameMessage) => void) {
   if (typeof BroadcastChannel === 'undefined') return { post: (_: GameMessage) => {}, close: () => {} };

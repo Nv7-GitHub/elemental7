@@ -3,6 +3,7 @@ import {
   addCustomServer, GameMessage, GAME_WINDOW_NAME, getCustomServers, getProgress, getSelectedServer,
   getThemePref, isDark, loadRuntimeConfig, normalizeUrl, onThemeChange, openChannel, probeServer, ProbeResult,
   removeCustomServer, RuntimeConfig, setSelectedServer, setThemePref, SINGLEPLAYER, ThemePref, KEYS,
+  DEFAULT_PACK,
 } from '../../shared/e12-client';
 
 interface ServerCard {
@@ -99,7 +100,7 @@ function renderServers() {
     } else {
       const status = c.source === 'singleplayer' ? '' : `<span class="dot ${c.state === 'online' ? 'ok' : 'bad'}" title="${c.state === 'online' ? 'Online' : 'Offline'}"></span>`;
       const desc = c.source === 'singleplayer'
-        ? 'Play element packs (Elemental 2, Elemental 3 and more) or make your own. Runs entirely in your browser.'
+        ? 'Play element packs (Elemental 2, the Elemental 3 archive and more) or invent your own elements. Runs entirely in your browser.'
         : c.state === 'offline' ? (c.error || 'Not reachable right now.') : (c.info?.description || c.info?.label || '');
       const stats: string[] = [];
       if (c.stats) stats.push(`${fmt(c.stats.elements)} elements`, `${fmt(c.stats.players)} players`);
@@ -189,6 +190,41 @@ function updatePlayButton() {
     btn.textContent = 'Play';
   }
   $<HTMLAnchorElement>('#play-here').href = selected ? playUrl(selected) : '/play';
+  $('#pack-pick').hidden = selected !== SINGLEPLAYER || packs.length === 0;
+}
+
+// ---------------------------------------------------------------------------------------
+// Singleplayer packs
+
+interface PackEntry { id: string; name: string; elements?: number; data?: string }
+let packs: PackEntry[] = [];
+
+function currentPack() {
+  return localStorage.getItem(KEYS.spPack) || DEFAULT_PACK;
+}
+
+async function initPacks() {
+  if (!config.singleplayer) return;
+  try {
+    const manifest = await fetch('/workshop.json').then((r) => r.json());
+    packs = (manifest.packs || []).filter((p: PackEntry) => p.data);
+  } catch {
+    packs = [];
+  }
+  packs.push({ id: 'freeplay', name: 'Freeplay (invent everything)' });
+  const sel = $<HTMLSelectElement>('#pack-select');
+  sel.innerHTML = packs.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}${p.elements ? ` (${fmt(p.elements)})` : ''}</option>`).join('');
+  sel.value = packs.some((p) => p.id === currentPack()) ? currentPack() : packs[0].id;
+  sel.addEventListener('change', () => {
+    localStorage.setItem(KEYS.spPack, sel.value);
+    // An open game window on singleplayer switches straight away.
+    if (gameOpen && gameServer === SINGLEPLAYER) channel.post({ type: 'switch-pack', pack: sel.value });
+  });
+  // The game window can switch pack too (from its Save File list).
+  window.addEventListener('storage', (e) => {
+    if (e.key === KEYS.spPack && e.newValue && packs.some((p) => p.id === e.newValue)) sel.value = e.newValue;
+  });
+  updatePlayButton();
 }
 
 const channel = openChannel((m: GameMessage) => {
@@ -408,6 +444,7 @@ async function main() {
   const saved = getSelectedServer();
   selected = saved && cards.some((c) => c.url === saved) ? saved : (cards.find((c) => c.source === 'default') || cards[0])?.url ?? null;
   renderAll();
+  initPacks();
 
   await Promise.all(cards.map((c) => loadCard(c).then(() => {
     renderServers();

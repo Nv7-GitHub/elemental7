@@ -1,7 +1,8 @@
-# Elemental 12: web client, one anarchy game server, the admin client and Postgres.
+# Elemental 12: web client, two game servers (Normal and Anarchy), the admin client and Postgres.
 # Every service listens on its own port over plain HTTP; point your reverse proxy at them:
 #   play.example.com    -> web     :8080
-#   anarchy.example.com -> anarchy :8001   (forward WebSocket upgrades for /socket.io/)
+#   normal.example.com  -> normal  :8002   (forward WebSocket upgrades for /socket.io/)
+#   anarchy.example.com -> anarchy :8001
 #   admin.example.com   -> admin   :8090
 #
 #   cp .env.example .env   # then set POSTGRES_PASSWORD, ADMIN_TOKEN, ADMIN_PASSWORD, GAME_SERVERS
@@ -38,7 +39,7 @@ services:
       WEB_PORT: 8080
       SITE_NAME: ${SITE_NAME:-Elemental 12}
       # Public addresses of your game servers, as players' browsers reach them.
-      GAME_SERVERS: ${GAME_SERVERS:-http://localhost:8001}
+      GAME_SERVERS: ${GAME_SERVERS:-http://localhost:8002,http://localhost:8001}
     ports:
       - "8080:8080"
 
@@ -56,21 +57,21 @@ services:
       db:
         condition: service_healthy
 
-  # A second server with its own database on the same Postgres. Uncomment to enable,
-  # and add its public address to GAME_SERVERS and ADMIN_SERVERS.
-  # voting:
-  #   <<: *app
-  #   command: ["node", "dist_server/server/index.js"]
-  #   environment:
-  #     <<: *env
-  #     SERVER_ID: voting
-  #     SERVER_MODE: voting
-  #     PORT: 8002
-  #   ports:
-  #     - "8002:8002"
-  #   depends_on:
-  #     db:
-  #       condition: service_healthy
+  # Normal: suggestions are voted in. Its own database (elemental_normal) on the same Postgres.
+  normal:
+    <<: *app
+    command: ["node", "dist_server/server/index.js"]
+    environment:
+      <<: *env
+      SERVER_ID: normal
+      SERVER_MODE: voting
+      SERVER_NAME: Normal
+      PORT: 8002
+    ports:
+      - "8002:8002"
+    depends_on:
+      db:
+        condition: service_healthy
 
   admin:
     <<: *app
@@ -80,10 +81,11 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
       ADMIN_TOKEN: ${ADMIN_TOKEN:?Set ADMIN_TOKEN in .env}
       # Internal addresses are fine here.
-      ADMIN_SERVERS: anarchy=http://anarchy:8001
+      ADMIN_SERVERS: normal=http://normal:8002,anarchy=http://anarchy:8001
     ports:
       - "8090:8090"
     depends_on:
+      - normal
       - anarchy
 
 volumes:
