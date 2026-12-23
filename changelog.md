@@ -11,6 +11,8 @@
 - Anarchy mode (suggestions are added instantly) and voting mode
 - New admin client for server settings, elements, combinations, players and suggestions
 - Still compatible with Elemental 4 and Elemental 7 clients
+- Every service (web client, each game server, admin) runs on its own port over plain HTTP, ready for a reverse proxy
+- Docker image and docker compose file; `npm run start:all` starts everything from config files
 
 ### Engine
 - Much smaller download: legacy server adapters, p5 and the theme editor load only when needed

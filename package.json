@@ -19,7 +19,7 @@
     "start:server": "node dist_server/server/index.js",
     "start:admin": "node dist_server/admin/server.js",
     "start:all": "node scripts/start-all.js",
-    "dev": "node scripts/start-all.js --dev",
+    "dev": "node build-client.js --dev && npm run build:server && node scripts/start-all.js",
     "test": "node scripts/smoke-test.js"
   },
   "dependencies": {

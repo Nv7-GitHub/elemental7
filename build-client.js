@@ -78,6 +78,7 @@ async function buildStatic() {
     fs.writeFileSync(OUT + '/version', version);
     fs.copyFileSync('changelog.md', OUT + '/changelog.md');
     fs.copyFileSync('CREDITS.md', OUT + '/credits.md');
+    fs.copyFileSync('robots.txt', OUT + '/robots.txt');
 }
 
 function report(err, stats) {

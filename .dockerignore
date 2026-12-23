@@ -1,0 +1,7 @@
+node_modules
+dist_client
+dist_server
+.git
+.vscode
+*.env
+config/*.env

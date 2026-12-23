@@ -1,0 +1,90 @@
+# Elemental 12: web client, one anarchy game server, the admin client and Postgres.
+# Every service listens on its own port over plain HTTP; point your reverse proxy at them:
+#   play.example.com    -> web     :8080
+#   anarchy.example.com -> anarchy :8001   (forward WebSocket upgrades for /socket.io/)
+#   admin.example.com   -> admin   :8090
+#
+#   cp .env.example .env   # then set POSTGRES_PASSWORD, ADMIN_TOKEN, ADMIN_PASSWORD, GAME_SERVERS
+#   docker compose up -d --build
+#
+# Already have a database server? Delete the "db" service and set DATABASE_URL to it.
+x-app: &app
+  build: .
+  image: elemental12
+  restart: unless-stopped
+  environment: &env
+    DATABASE_URL: ${DATABASE_URL:-postgres://elemental:${POSTGRES_PASSWORD:-change-me}@db:5432/postgres}
+    ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: elemental
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB: postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U elemental"]
+      interval: 5s
+      retries: 10
+
+  web:
+    <<: *app
+    command: ["node", "web/server.js"]
+    environment:
+      WEB_PORT: 8080
+      SITE_NAME: ${SITE_NAME:-Elemental 12}
+      # Public addresses of your game servers, as players' browsers reach them.
+      GAME_SERVERS: ${GAME_SERVERS:-http://localhost:8001}
+    ports:
+      - "8080:8080"
+
+  anarchy:
+    <<: *app
+    command: ["node", "dist_server/server/index.js"]
+    environment:
+      <<: *env
+      SERVER_ID: anarchy
+      SERVER_MODE: anarchy
+      PORT: 8001
+    ports:
+      - "8001:8001"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # A second server with its own database on the same Postgres. Uncomment to enable,
+  # and add its public address to GAME_SERVERS and ADMIN_SERVERS.
+  # voting:
+  #   <<: *app
+  #   command: ["node", "dist_server/server/index.js"]
+  #   environment:
+  #     <<: *env
+  #     SERVER_ID: voting
+  #     SERVER_MODE: voting
+  #     PORT: 8002
+  #   ports:
+  #     - "8002:8002"
+  #   depends_on:
+  #     db:
+  #       condition: service_healthy
+
+  admin:
+    <<: *app
+    command: ["node", "dist_server/admin/server.js"]
+    environment:
+      ADMIN_PORT: 8090
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?Set ADMIN_TOKEN in .env}
+      # Internal addresses are fine here.
+      ADMIN_SERVERS: anarchy=http://anarchy:8001
+    ports:
+      - "8090:8090"
+    depends_on:
+      - anarchy
+
+volumes:
+  pgdata:
