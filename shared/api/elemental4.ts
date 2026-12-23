@@ -354,6 +354,11 @@ export class Elemental4API
 
       await this.notifyUsername();
 
+      // Elemental 12 servers announce when an admin rewrote the database (renamed elements etc).
+      this.socket.on('db-reset', () => {
+        this.ui.loading(this.resetDatabase.bind(this));
+      });
+
       this.socket.on('disconnect', () => {
         console.log('[E4API] Disconnected');
         this.onAPIDisconnect();
@@ -601,10 +606,12 @@ export class Elemental4API
                 ]
               });
               if (secret) {
-                const obj = await fetch(this.baseUrl + '/api/v1/update-profile', {
+                // verify-profile only reads the profile (update-profile would rename it).
+                const obj = await fetch(this.baseUrl + '/api/v1/verify-profile', {
                   method: 'POST',
                   headers: {
-                    'Authorization': `Elemental4User "${secret}" "${encodeURIComponent("Test")}"`,
+                    // Older servers require a name part; verify-profile ignores it.
+                    'Authorization': `Elemental4User "${secret}" "${encodeURIComponent(this.saveFile.get('clientName', 'Anonymous') || 'Anonymous')}"`,
                   }
                 }).then(x => x.json());
                 if (obj.exists) {

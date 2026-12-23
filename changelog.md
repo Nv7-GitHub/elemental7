@@ -1,3 +1,22 @@
+## Elemental 12.0.0 (2026-12-23) — forked by System XII
+### Home screen
+- New home screen with a server list, scoreboard and newest elements
+- The game now opens in its own pop-out window
+- Light, dark and automatic colour themes (also applied in the game)
+- Add any Elemental 12, Elemental 7 or Elemental 4 server from the home screen
+- Singleplayer (element packs) is back in the server list
+
+### Servers
+- Servers now store their data in Postgres; each server has its own database
+- Anarchy mode (suggestions are added instantly) and voting mode
+- New admin client for server settings, elements, combinations, players and suggestions
+- Still compatible with Elemental 4 and Elemental 7 clients
+
+### Engine
+- Much smaller download: legacy server adapters, p5 and the theme editor load only when needed
+- Removed analytics and the old public CORS proxy
+- Updated build tools and dependencies
+
 ## Elemental 7.3.2 (2021-12-03)
 ## Nv7's Singleplayer
 - Login system updated

@@ -1,7 +1,7 @@
 {
-  "name": "Elemental 7",
-  "short_name": "Elemental 7",
-  "description": "Modern reboot of the old item combination game.",
+  "name": "Elemental 12",
+  "short_name": "Elemental",
+  "description": "Combine elements and invent new ones. Forked by System XII from Elemental 7.",
   "display": "standalone",
   "scope": "/",
   "start_url": "/",
@@ -18,5 +18,7 @@
       "type": "image/png",
       "purpose": "maskable"
     }
-  ]
+  ],
+  "theme_color": "#F8571C",
+  "background_color": "#f6f5f3"
 }

@@ -28,12 +28,12 @@ export default function apiE12() {
   }));
 
   router.get('/api/e12/scoreboard', asyncRoute(async (req, res) => {
-    res.setHeader('Cache-Control', 'public, max-age=15');
+    res.setHeader('Cache-Control', 'public, max-age=5');
     res.send({ players: await getScoreboard(limitParam(req.query.limit, 25, 100)), stats: await getStats() });
   }));
 
   router.get('/api/e12/recent', asyncRoute(async (req, res) => {
-    res.setHeader('Cache-Control', 'public, max-age=15');
+    res.setHeader('Cache-Control', 'public, max-age=5');
     res.send({ elements: await getRecentElements(limitParam(req.query.limit, 10, 50)) });
   }));
 

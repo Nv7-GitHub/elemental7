@@ -11,13 +11,10 @@ import { createLoadingUi } from "./loading";
 
 export type DLCType = 'theme' | 'pack' | 'server';
 
-const corsAnywhereBaseUrl = 'https://proxy.elemental4.net/';
+// Older builds retried failed requests through a public CORS proxy (proxy.elemental4.net),
+// which no longer exists. Servers must send CORS headers themselves (Elemental 12 servers do).
 async function fetchCorsAnywhere(url: string, options?: RequestInit) {
-  try {
-    return { cors: true, response: await fetch(url, options) };
-  } catch (error) {
-    return { cors: false, response: await fetch(corsAnywhereBaseUrl + url, options) };
-  }
+  return { cors: true, response: await fetch(url, options) };
 }
 
 export async function addDLCByUrl(url: string, intendedType: DLCType, isBuiltIn = false): Promise<ThemeEntry | object | null> {

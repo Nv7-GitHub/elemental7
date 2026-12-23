@@ -6,7 +6,8 @@ import { fetchWithProgress } from '../../shared/fetch-progress';
 import { connectApi } from './api';
 import { ElementalLoadingUi } from '../../shared/elem';
 import { createLoadingUi } from './loading';
-import { getActiveServer, installDefaultServers, setActiveServer } from './server-manager';
+import { getActiveServer, installDefaultServers, loadServerConfig } from './server-manager';
+import { applyRequestedServer, startBridge, syncDarkMode } from './e12-bridge';
 import { getNextMusic, loadSounds, playMusicTrack, playSound } from './audio';
 import { AlertDialog } from './dialog';
 import { getConfigBoolean } from './savefile';
@@ -117,6 +118,7 @@ async function boot(MenuAPI: MenuAPI) {
         ...[
           '/elemental.js?v=' + MenuAPI.cache,
           '/',
+          '/play',
           '/logo.svg',
           '/air.svg',
           '/earth.svg',
@@ -166,10 +168,14 @@ async function boot(MenuAPI: MenuAPI) {
   }
 
   ui.status('Loading Servers', 0);
+  await loadServerConfig();
   await installDefaultServers();
+  ui.status('Loading Servers', 0.6);
+  await applyRequestedServer();
   ui.status('Loading Servers', 0.8);
   const initialServer = await getActiveServer();
   ui.status('Loading Themes', 0);
+  syncDarkMode();
   await updateMountedCss();
 
   if (failedUpdateApply) {
@@ -191,6 +197,7 @@ async function boot(MenuAPI: MenuAPI) {
   ui.status('Loading API', 0);
 
   await connectApi(initialServer.baseUrl, null, ui as ElementalLoadingUi)
+  startBridge(connectApi);
   
   'dispose' in ui && ui.dispose();
 

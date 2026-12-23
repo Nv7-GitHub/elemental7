@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Elemental 12</title>
+  <link rel="icon" type="image/png" href="/icon/normal.png">
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#F8571C">
+  <script>
+    (function () {
+      var p = localStorage.getItem('e12:theme');
+      var dark = p === 'dark' || (p !== 'light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    })();
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Roboto, system-ui, sans-serif; }
+    #game {
+      position: absolute; inset: 0; display: flex; opacity: 0; pointer-events: none; overflow: hidden; font-family: Roboto;
+    }
+    #game.animate-in { pointer-events: all; opacity: 1; transition: opacity 0s 10ms; }
+    #suggest { transform: translateY(100%); }
+    .theme-item button { flex: 0 0 80px; }
+
+    #launcher {
+      position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center;
+      background: #f6f5f3; color: #1d1b19; transition: opacity 300ms ease;
+    }
+    [data-theme="dark"] #launcher { background: #121212; color: #ececec; }
+    #launcher.hide { opacity: 0; pointer-events: none; }
+    .launch-card { width: min(360px, calc(100vw - 32px)); text-align: center; }
+    .launch-icons { display: inline-grid; grid-template-columns: 28px 28px; gap: 4px; margin-bottom: 14px; }
+    .launch-icons img { width: 28px; height: 28px; border-radius: 6px; animation: pulse 1.6s ease-in-out infinite; }
+    .launch-icons img:nth-child(2) { animation-delay: 0.2s; }
+    .launch-icons img:nth-child(3) { animation-delay: 0.6s; }
+    .launch-icons img:nth-child(4) { animation-delay: 0.4s; }
+    @keyframes pulse { 50% { transform: scale(0.82); opacity: 0.7; } }
+    @media (prefers-reduced-motion: reduce) { .launch-icons img { animation: none; } }
+    [data-theme="dark"] .launch-icons img { background: #e9e6e2; padding: 2px; }
+    #launch-status { font-weight: 600; min-height: 1.4em; }
+    .bar { height: 6px; border-radius: 3px; background: rgba(127, 127, 127, 0.2); overflow: hidden; margin-top: 12px; }
+    .bar > div { height: 100%; width: 0; background: #F8571C; transition: width 150ms linear; }
+    .launch-sub { margin-top: 14px; font-size: 0.8rem; opacity: 0.7; }
+    .launch-error { color: #c0392b; }
+    .launch-error a { color: inherit; }
+  </style>
+</head>
+<body>
+  <audio style="display:none" src="/chrome-bypass.mp3" autoplay id="chrome-bypass"></audio>
+  <div id="launcher" role="status" aria-live="polite">
+    <div class="launch-card">
+      <div class="launch-icons" aria-hidden="true">
+        <img src="/air.svg" alt=""><img src="/earth.svg" alt=""><img src="/fire.svg" alt=""><img src="/water.svg" alt="">
+      </div>
+      <div id="launch-status">Loading…</div>
+      <div class="bar"><div id="launch-bar"></div></div>
+      <div class="launch-sub">Elemental 12 · Forked by System XII</div>
+    </div>
+  </div>
+  <section id="game"></section>
+  <div id="THEME_SWAP_OVERLAY" style="display:block!important;position:fixed!important;top:0!important;left:0!important;right:0!important;bottom:0!important;background:black!important;z-index:2147483647!important;opacity:0;transition:opacity 100ms linear!important;pointer-events:none!important;"></div>
+
+  <script>
+    (function () {
+      // Some browsers only allow audio after a sound has played once; this tiny clip unlocks it.
+      var v = document.getElementById('chrome-bypass');
+      try {
+        v.onended = function () { v.remove(); };
+        v.play().catch(function () {
+          ['click', 'touchend', 'keydown'].forEach(function (e) {
+            document.addEventListener(e, function () { if (v && !v.currentTime) v.play().catch(function () {}); }, { once: true });
+          });
+        });
+      } catch (e) {}
+    })();
+
+    (function () {
+      var statusEl = document.getElementById('launch-status');
+      var bar = document.getElementById('launch-bar');
+      function fail(html) {
+        statusEl.innerHTML = '<span class="launch-error">' + html + '</span>';
+        bar.parentNode.style.display = 'none';
+      }
+      if (!('serviceWorker' in navigator) || !window.localStorage || !window.indexedDB) {
+        return fail('Your browser is missing features the game needs. Please use an up-to-date browser.');
+      }
+
+      // Only one copy of the game can run at a time (they share local storage).
+      function singleton() {
+        return new Promise(function (done, error) {
+          localStorage.singleton_time = Date.now();
+          var handler = function (e) {
+            if (e.key === 'singleton_available') {
+              clearTimeout(timer);
+              error(new Error('already-open'));
+            }
+          };
+          window.addEventListener('storage', handler, false);
+          var timer = setTimeout(function () {
+            window.removeEventListener('storage', handler, false);
+            window.addEventListener('storage', function (e) {
+              if (e.key === 'singleton_time') localStorage.singleton_available = Date.now();
+            }, false);
+            done();
+          }, 150);
+        });
+      }
+
+      function loadScript(src) {
+        return new Promise(function (done, error) {
+          var s = document.createElement('script');
+          s.src = src;
+          s.onload = done;
+          s.onerror = function () { error(new Error('Could not load ' + src)); };
+          document.head.appendChild(s);
+        });
+      }
+      function loadCss(href) {
+        return new Promise(function (done) {
+          var l = document.createElement('link');
+          l.rel = 'stylesheet';
+          l.href = href;
+          l.onload = done;
+          l.onerror = done;
+          document.head.appendChild(l);
+        });
+      }
+
+      var cache = localStorage.cache || 'resolve';
+      singleton().then(function () {
+        statusEl.textContent = 'Loading game';
+        var versionReady = cache === 'resolve'
+          ? fetch('/version').then(function (x) { return x.text(); }).then(function (v) {
+              localStorage.cache = cache = v + '-' + Math.random().toFixed(6).substr(2);
+            })
+          : Promise.resolve();
+        return versionReady.then(function () {
+          return Promise.all([loadScript('/elemental.js?v=' + cache), loadCss('/font.css')]);
+        });
+      }).then(function () {
+        window.$elemental4({
+          cache: cache,
+          status: function (text, progress) {
+            statusEl.textContent = text;
+            bar.style.width = (progress === undefined ? 0 : Math.round(progress * 100)) + '%';
+          },
+          showGame: function () {
+            var l = document.getElementById('launcher');
+            l.classList.add('hide');
+            setTimeout(function () { l.remove(); }, 400);
+          }
+        });
+      }).catch(function (e) {
+        console.error(e);
+        if (e && e.message === 'already-open') {
+          fail('The game is already open in another window or tab.<br><a href="/">Back to the home page</a>');
+        } else {
+          fail('Something went wrong while loading. <a href="javascript:location.reload()">Try again</a>');
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -85,7 +85,8 @@ export function startHttp(): Promise<HttpServer> {
   const io = new SocketServer(server, {
     // Elemental 4/7 clients ship socket.io-client 2.x; allowEIO3 keeps them working.
     allowEIO3: true,
-    cors: { origin: (origin, cb) => cb(null, originAllowed(origin)), credentials: false },
+    // socket.io-client 2 polls with withCredentials, so the origin must be echoed with credentials allowed.
+    cors: { origin: (origin, cb) => cb(null, originAllowed(origin)), credentials: true },
   });
   events.on('entry', (entry) => io.emit('new-entry', entry));
   events.on('reset', (dbId) => io.emit('db-reset', dbId));

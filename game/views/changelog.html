@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Changelog · Elemental 12</title>
+  <link rel="icon" type="image/png" href="/icon/normal.png">
+  <script>
+    (function () {
+      var p = localStorage.getItem('e12:theme');
+      var dark = p === 'dark' || (p !== 'light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    })();
+  </script>
+  <link rel="stylesheet" href="/font.css">
+  <link rel="stylesheet" href="/home.css?v={CURRENT_VERSION}">
+  <style>
+    .doc { max-width: 820px; margin: 24px auto; width: calc(100% - 32px); }
+    .doc h1 { margin-bottom: 12px; }
+    .doc h2 { margin: 24px 0 8px; }
+    .doc h3 { margin: 18px 0 6px; font-size: 1rem; }
+    .doc table { border-collapse: collapse; margin: 8px 0; width: 100%; font-size: 0.92rem; }
+    .doc th, .doc td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+    .doc code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+    .doc ul { padding-left: 22px; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">
+      <span class="brand-icons" aria-hidden="true"><img src="/air.svg" alt=""><img src="/earth.svg" alt=""><img src="/fire.svg" alt=""><img src="/water.svg" alt=""></span>
+      <span class="brand-text"><strong>Elemental 12</strong><small>Forked by System XII</small></span>
+    </a>
+    <a class="btn" href="/">Back to home</a>
+  </header>
+  <main class="card doc" id="doc" data-src="/changelog.md">Loading…</main>
+  <script src="/md-page.js" defer></script>
+</body>
+</html>

@@ -18,6 +18,7 @@ import { BlankExampleAPI } from "../../shared/api/blank";
 import { disposeServerConfigGui, reRenderServerConfigGui } from "./settings-server-config";
 import { ChunkedStore } from "../../shared/store-chunk";
 import { startRandomSuggestions } from "./element-game/randomSuggestions";
+import { reportProgress } from "./e12-bridge";
 
 // @ts-ignore
 class IHateTypescript extends ElementalBaseAPI {
@@ -244,6 +245,7 @@ export async function setAPISaveFile(id: string) {
 async function onSaveFileLoad(ui: ElementalLoadingUi) {
   ui.status('Creating Elements');
   const ownedElements = await getOwnedElements(currentAPI);
+  reportProgress(currentAPI.baseUrl, ownedElements.length);
   const elementsToAdd = await Promise.all(ownedElements.map(id => currentAPI.getElement(id)));
 
   let elementData: Record<string, HTMLElement[]> = {};

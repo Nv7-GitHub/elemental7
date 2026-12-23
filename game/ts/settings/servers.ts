@@ -1,7 +1,7 @@
 import { escapeHTML } from "../../../shared/shared";
 import { animateDialogOpen, ConfirmDialog, CustomDialog, PromptDialog } from "../dialog";
 import { addDLCByUrl } from "../dlc-fetch";
-import { builtInOfficialServers, setActiveServer } from "../server-manager";
+import { defaultServer, setActiveServer } from "../server-manager";
 import { processBaseUrl, getActiveSaveFile, createNewSaveFile, renameSaveFile, deleteSaveFile, setActiveSaveFile, getAPISaveFiles, uninstallServer } from "../savefile";
 import escapeMarkdown from 'markdown-escape';
 import { createLoadingUi } from "../loading";
@@ -9,7 +9,7 @@ import { setAPISaveFile, connectApi, getAPI, recalculateSavefileDropdown } from 
 
 export function serverSettings() {
   document.querySelector("#server-connect-main").addEventListener('click', () => {
-    connectApi(builtInOfficialServers[0], null, null);
+    connectApi(defaultServer(), null, null);
   });
   
   document.querySelector('#server-add').addEventListener('click', async() => {

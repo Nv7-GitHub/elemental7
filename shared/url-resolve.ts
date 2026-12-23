@@ -1,13 +1,10 @@
-/** Browser-safe replacement for Node's url.resolve(). */
+/** Browser-safe replacement for Node's url.resolve(), including relative bases like "/themes/x/elemental.json". */
 export function resolve(base: string, relative: string): string {
   if (!relative) return relative;
   try {
-    return new URL(relative, base).href;
+    const absoluteBase = new URL(base, typeof location !== 'undefined' ? location.href : undefined).href;
+    return new URL(relative, absoluteBase).href;
   } catch (error) {
-    try {
-      return new URL(relative, location.href).href;
-    } catch (error2) {
-      return relative;
-    }
+    return relative;
   }
 }

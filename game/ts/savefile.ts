@@ -3,7 +3,8 @@ import { debounce, throttle } from '@reverse/debounce';
 import { Store } from '../../shared/store';
 import { escapeHTML } from '../../shared/shared';
 import { connectApi, builtInApis } from './api';
-import { allBuiltInServers, builtInOfficialServers, builtInThirdPartyServers, builtInInternalServers, builtInDevInternalServers, serverOrder } from './server-manager';
+import { reportProgress } from './e12-bridge';
+import { defaultServer, builtInOfficialServers, builtInThirdPartyServers, builtInInternalServers, builtInDevInternalServers, serverOrder } from './server-manager';
 
 const data = new Store('data');
 const themes = new Store('theme_data');
@@ -114,7 +115,7 @@ export async function uninstallServer(baseUrl: string) {
   const server = await getServer(baseUrl);
   await data.set('servers', servers.filter(x => x.baseUrl !== baseUrl));
 
-  await connectApi(allBuiltInServers[0], null);
+  await connectApi(defaultServer(), null);
 
   await data.del('config:' + processBaseUrl(baseUrl));
   const ending = ':' + processBaseUrl(baseUrl);
@@ -171,6 +172,7 @@ export async function setElementAsOwned(api: ElementalBaseAPI, id: string) {
     await getOwnedElements(api);
     saveFileCache[saveFileName + ':' + url].add(id);
     await data.set('savefile:' + saveFileName + ':' + url, [...saveFileCache[saveFileName + ':' + url]]);
+    reportProgress(api.baseUrl, saveFileCache[saveFileName + ':' + url].size);
   }
 }
 
