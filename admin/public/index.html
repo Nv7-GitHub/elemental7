@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Elemental 12 Admin</title>
+  <link rel="stylesheet" href="/admin.css">
+  <script src="/theme.js"></script>
+</head>
+<body>
+  <section id="login" class="login" hidden>
+    <form id="login-form" class="card login-card">
+      <h1>Elemental 12 Admin</h1>
+      <p class="muted">Sign in to manage your game servers.</p>
+      <label class="field"><span>Password</span><input type="password" id="password" autocomplete="current-password" required autofocus></label>
+      <p id="login-error" class="error" hidden></p>
+      <button class="btn btn-primary" type="submit">Sign in</button>
+    </form>
+  </section>
+
+  <section id="app" class="app" hidden>
+    <aside class="sidebar">
+      <div class="brand"><strong>Elemental 12</strong><small>Admin · Forked by System XII</small></div>
+      <nav id="server-nav" class="server-nav" aria-label="Game servers"></nav>
+      <div class="sidebar-foot">
+        <button class="btn btn-small" id="theme-toggle" type="button">Toggle dark mode</button>
+        <button class="btn btn-small" id="logout" type="button">Sign out</button>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="main-head">
+        <div>
+          <h1 id="server-title">Select a server</h1>
+          <div id="server-sub" class="muted"></div>
+        </div>
+        <nav class="tabs" id="tabs" role="tablist">
+          <button role="tab" data-tab="overview">Overview</button>
+          <button role="tab" data-tab="settings">Settings</button>
+          <button role="tab" data-tab="elements">Elements</button>
+          <button role="tab" data-tab="players">Players</button>
+          <button role="tab" data-tab="suggestions">Pending votes</button>
+          <button role="tab" data-tab="activity">Activity</button>
+          <button role="tab" data-tab="danger">Danger zone</button>
+        </nav>
+      </header>
+      <div id="view" class="view"></div>
+    </main>
+  </section>
+
+  <dialog id="modal" class="modal"><div id="modal-body"></div></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/admin.js"></script>
+</body>
+</html>
